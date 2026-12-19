@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'claude/**', 'lightsout/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Lint
+        run: npm run lint
+      - name: Test
+        run: npm test
+      - name: Smoke test the CLI on a fresh repo
+        shell: bash
+        run: |
+          set -e
+          CLI="$PWD/bin/lightsout-harness.js"
+          DIR="$(mktemp -d)"
+          cd "$DIR"
+          git init -q
+          git config user.email ci@example.com
+          git config user.name CI
+          echo '{"name":"smoke","scripts":{"test":"node -e 0"}}' > package.json
+          git add -A && git commit -qm init
+          node "$CLI" --version
+          node "$CLI" init
+          node "$CLI" init | grep -q "0 added, 0 changed"
+          node "$CLI" context "change the smoke test" || true
+          node "$CLI" doctor || true
+          node "$CLI" restore
+          test ! -f .claude/settings.json
+      - name: Package contents
+        run: npm pack --dry-run

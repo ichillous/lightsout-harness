@@ -1,0 +1,61 @@
+// `lightsout-harness doctor`: checks everything the harness needs and says what to fix.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { configPath, loadConfig, readJson } from '../harness/hooks/lib/common.mjs';
+import { repoRoot, originUrl } from '../harness/hooks/lib/git.mjs';
+import { loadGraph } from '../harness/hooks/lib/graph.mjs';
+import { loadLessons } from '../harness/hooks/lib/lessons.mjs';
+import { detectHost } from './lib/detect.mjs';
+import { resolveClaude, claudeAvailable, claudeFeatures } from './run.mjs';
+import { HOOK_MARKER } from './lib/merge.mjs';
+
+export function doctor({ cwd = process.cwd(), claudeBin, log = console.log } = {}) {
+  const rows = [];
+  const add = (ok, what, fix = '') => rows.push({ ok, what, fix });
+
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  add(major > 18 || (major === 18 && minor >= 17), `Node ${process.versions.node}`, 'Install Node 18.17 or newer.');
+
+  const g = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true });
+  add(g.status === 0, g.status === 0 ? g.stdout.trim() : 'git', 'Install git.');
+
+  const bin = resolveClaude({ claudeBin });
+  const v = claudeAvailable(bin);
+  add(!!v, v ? `Claude Code ${v}` : 'Claude Code', 'Install Claude Code and sign in: https://claude.com/claude-code');
+  if (v) {
+    const f = claudeFeatures(bin);
+    add(f.maxBudget, 'money cap flag (--max-budget-usd)', 'Update Claude Code; without it the money cap is only checked between rounds.');
+    add(f.permissionPrompts, 'no-prompt flag (--permission-prompts)', 'Update Claude Code; without it a permission prompt could wait for a person.');
+  }
+
+  const root = repoRoot(cwd);
+  add(!!root, root ? `git repo at ${root}` : 'git repo', 'cd into your repository.');
+  if (root) {
+    const host = detectHost(originUrl(root));
+    add(true, `code host: ${host}`);
+    const hasCfg = fs.existsSync(configPath(root));
+    add(hasCfg, '.lightsout/config.json', 'Run: npx lightsout-harness init');
+    if (hasCfg) {
+      const cfg = loadConfig(root);
+      add(cfg.checks.length > 0, `checks: ${cfg.checks.map((c) => c.cmd).join(' | ') || 'none'}`, 'Add your test command to "checks" in .lightsout/config.json, or let the first run propose them.');
+      add(true, `caps: ${cfg.caps.minutes} min, $${cfg.caps.usd}, ${cfg.caps.rounds} rounds · ship: ${cfg.ship}`);
+      if (cfg.host.startsWith('bitbucket')) add(!!process.env.BITBUCKET_TOKEN, 'BITBUCKET_TOKEN is set (value not shown)', 'Set BITBUCKET_TOKEN so the factory can open pull requests on Bitbucket.');
+      if (cfg.host === 'github') {
+        const gh = spawnSync('gh', ['auth', 'status'], { encoding: 'utf8', windowsHide: true, shell: process.platform === 'win32' });
+        add(gh.status === 0 || !!process.env.GH_TOKEN || !!process.env.GITHUB_TOKEN, 'GitHub sign-in (gh or GH_TOKEN)', 'Run "gh auth login" or set GH_TOKEN so the factory can open pull requests.');
+      }
+    }
+    const settings = readJson(path.join(root, '.claude', 'settings.json'), {});
+    const hooked = JSON.stringify(settings.hooks || {}).includes(HOOK_MARKER);
+    add(hooked, 'hooks in .claude/settings.json', 'Run: npx lightsout-harness init');
+    const graph = loadGraph(root);
+    add(!!graph, graph ? `code graph: ${Object.keys(graph.files).length} files${graph.partial ? ' (partial)' : ''}` : 'code graph', 'It builds on the next session start, or run: npx lightsout-harness graph');
+    add(true, `lessons: ${loadLessons(root).length}`);
+  }
+
+  for (const r of rows) log(`${r.ok ? 'ok  ' : 'FIX '} ${r.what}${r.ok || !r.fix ? '' : `\n      -> ${r.fix}`}`);
+  const bad = rows.filter((r) => !r.ok).length;
+  log(bad ? `\n${bad} thing(s) to fix.` : '\nAll good.');
+  return { ok: bad === 0, rows };
+}
