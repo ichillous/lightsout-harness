@@ -1,0 +1,12 @@
+{
+  "name": "lightsout",
+  "owner": { "name": "Isiah Chillous", "url": "https://github.com/ichillous" },
+  "metadata": { "description": "The lightsout-harness plugin for Claude Code." },
+  "plugins": [
+    {
+      "name": "lightsout-harness",
+      "source": "./",
+      "description": "A lights-out software factory: 4D context, done gate, guards and model-split subagents."
+    }
+  ]
+}

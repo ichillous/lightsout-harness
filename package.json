@@ -1,0 +1,46 @@
+{
+  "name": "lightsout-harness",
+  "version": "0.1.0",
+  "description": "A lights-out software factory for Claude Code. One npx command adds 4D context (code graph, lessons, git history), a done gate and guard rails to any repo; one more runs the factory end to end with no human in the loop.",
+  "type": "module",
+  "bin": {
+    "lightsout-harness": "bin/lightsout-harness.js",
+    "lightsout": "bin/lightsout-harness.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "harness/",
+    ".claude-plugin/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node scripts/run-tests.mjs",
+    "lint": "node scripts/lint.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "keywords": [
+    "claude-code",
+    "claude",
+    "ai-agents",
+    "dark-factory",
+    "lights-out",
+    "autonomous-coding",
+    "hooks",
+    "code-graph"
+  ],
+  "author": "Isiah Chillous",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ichillous/lightsout-harness.git"
+  },
+  "homepage": "https://github.com/ichillous/lightsout-harness#readme",
+  "bugs": {
+    "url": "https://github.com/ichillous/lightsout-harness/issues"
+  }
+}
