@@ -9,25 +9,30 @@ import { loadLessons } from '../harness/hooks/lib/lessons.mjs';
 import { detectHost } from './lib/detect.mjs';
 import { resolveClaude, claudeAvailable, claudeFeatures } from './run.mjs';
 import { HOOK_MARKER } from './lib/merge.mjs';
+import { detectPresent, osKind } from './setup.mjs';
 
 export function doctor({ cwd = process.cwd(), claudeBin, log = console.log } = {}) {
   const rows = [];
-  const add = (ok, what, fix = '') => rows.push({ ok, what, fix });
+  const add = (ok, what, fix = '', optional = false) => rows.push({ ok, what, fix, optional });
 
   const [major, minor] = process.versions.node.split('.').map(Number);
-  add(major > 18 || (major === 18 && minor >= 17), `Node ${process.versions.node}`, 'Install Node 18.17 or newer.');
+  add(major > 18 || (major === 18 && minor >= 17), `Node ${process.versions.node}`, 'Install Node 18.17 or newer, or run the one-line installer in the README.');
 
   const g = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true });
-  add(g.status === 0, g.status === 0 ? g.stdout.trim() : 'git', 'Install git.');
+  add(g.status === 0, g.status === 0 ? g.stdout.trim() : 'git', 'Run: npx lightsout-harness setup');
 
   const bin = resolveClaude({ claudeBin });
   const v = claudeAvailable(bin);
-  add(!!v, v ? `Claude Code ${v}` : 'Claude Code', 'Install Claude Code and sign in: https://claude.com/claude-code');
+  add(!!v, v ? `Claude Code ${v}` : 'Claude Code', 'Run: npx lightsout-harness setup   (installs Claude Code and signs you in)');
   if (v) {
     const f = claudeFeatures(bin);
     add(f.maxBudget, 'money cap flag (--max-budget-usd)', 'Update Claude Code; without it the money cap is only checked between rounds.');
     add(f.permissionPrompts, 'no-prompt flag (--permission-prompts)', 'Update Claude Code; without it a permission prompt could wait for a person.');
   }
+
+  const extras = detectPresent({ os: osKind() });
+  add(extras.graphify, 'Graphify (optional extra)', 'Run: npx lightsout-harness setup --full', true);
+  add(extras.neo4j, 'Neo4j (optional extra)', 'Run: npx lightsout-harness setup --full', true);
 
   const root = repoRoot(cwd);
   add(!!root, root ? `git repo at ${root}` : 'git repo', 'cd into your repository.');
@@ -54,8 +59,8 @@ export function doctor({ cwd = process.cwd(), claudeBin, log = console.log } = {
     add(true, `lessons: ${loadLessons(root).length}`);
   }
 
-  for (const r of rows) log(`${r.ok ? 'ok  ' : 'FIX '} ${r.what}${r.ok || !r.fix ? '' : `\n      -> ${r.fix}`}`);
-  const bad = rows.filter((r) => !r.ok).length;
+  for (const r of rows) log(`${r.ok ? 'ok  ' : r.optional ? '--  ' : 'FIX '} ${r.what}${r.ok || !r.fix ? '' : `\n      -> ${r.fix}`}`);
+  const bad = rows.filter((r) => !r.ok && !r.optional).length;
   log(bad ? `\n${bad} thing(s) to fix.` : '\nAll good.');
   return { ok: bad === 0, rows };
 }

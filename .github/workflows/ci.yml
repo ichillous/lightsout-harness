@@ -43,7 +43,30 @@ jobs:
           node "$CLI" init | grep -q "0 added, 0 changed"
           node "$CLI" context "change the smoke test" || true
           node "$CLI" doctor || true
+          node "$CLI" setup --dry-run --full --no-sign-in
           node "$CLI" restore
           test ! -f .claude/settings.json
+      - name: One-line installer, dry run (macOS, Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          LIGHTSOUT_LOCAL: ${{ github.workspace }}
+        run: |
+          set -e
+          bash install.sh --dry-run --full --no-sign-in --no-init | tee out.txt
+          grep -q "lightsout-harness setup" out.txt
+          grep -q "Graphify" out.txt
+      - name: One-line installer, dry run (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          LIGHTSOUT_LOCAL: ${{ github.workspace }}
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -DryRun -Full -NoSignIn -NoInit | Tee-Object out.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path out.txt -Pattern 'Graphify' -Quiet)) { exit 1 }
+      - name: ShellCheck
+        if: runner.os == 'Linux'
+        run: shellcheck install.sh
       - name: Package contents
         run: npm pack --dry-run
