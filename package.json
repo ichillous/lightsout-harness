@@ -1,7 +1,7 @@
 {
   "name": "lightsout-harness",
-  "version": "0.1.0",
-  "description": "A lights-out software factory for Claude Code. One npx command adds 4D context (code graph, lessons, git history), a done gate and guard rails to any repo; one more runs the factory end to end with no human in the loop.",
+  "version": "0.2.0",
+  "description": "A lights-out software factory for Claude Code. One command sets up a whole new Mac, Windows or Linux computer (Node, Git, Claude Code, GitHub CLI, optional Graphify and Neo4j) and any repo: 4D context, a done gate and guard rails. One more runs the factory end to end with no human in the loop.",
   "type": "module",
   "bin": {
     "lightsout-harness": "bin/lightsout-harness.js",
@@ -11,6 +11,8 @@
     "bin/",
     "src/",
     "harness/",
+    "install.sh",
+    "install.ps1",
     ".claude-plugin/",
     "README.md",
     "CHANGELOG.md",
@@ -31,7 +33,11 @@
     "lights-out",
     "autonomous-coding",
     "hooks",
-    "code-graph"
+    "code-graph",
+    "setup",
+    "installer",
+    "graphify",
+    "neo4j"
   ],
   "author": "Isiah Chillous",
   "license": "MIT",

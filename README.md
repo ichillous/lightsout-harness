@@ -1,6 +1,75 @@
 # lightsout-harness
 
-**A lights-out software factory for Claude Code.** One command sets up any repo. One more builds what you ask for, with no person in the loop.
+**A lights-out software factory for Claude Code.** One command sets up your computer and your repo. One more builds what you ask for, with no person in the loop.
+
+## Start here (no tech skills needed)
+
+**1. Copy one line, paste it, press Enter.**
+
+On a **Mac**: open the **Terminal** app (press Cmd + Space, type `Terminal`, press Enter) and paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.sh | bash
+```
+
+On **Windows**: open **PowerShell** (press the Windows key, type `PowerShell`, press Enter; not as Administrator) and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.ps1 | iex
+```
+
+On **Linux**: use the Mac line in a terminal.
+
+**2. Follow what it says.** It installs only what's missing, and picks the right commands for your computer:
+
+| Tool | What it's for | Mac | Windows | Linux |
+| --- | --- | --- | --- | --- |
+| Node.js | runs this tool | Homebrew, or the official download | winget | official download |
+| Git | keeps every version of your code | Homebrew, or Apple's tools | winget | your package manager |
+| Claude Code | the AI that writes the code | official installer | official installer | official installer |
+| GitHub CLI | lets Claude open pull requests | Homebrew | winget | your package manager |
+
+Then it signs you in. Your browser opens for **Claude** (you need a Pro, Max, Team or Enterprise plan) and for **GitHub**. It never sees or saves your passwords. Last, if you ran it inside a project folder, it adds the harness to that project.
+
+**3. Want the extras too?** Graphify (turns your code into a knowledge graph) and Neo4j (a database to explore that graph):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.sh | bash -s -- --full
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.ps1))) -Full
+```
+
+Already have Node? The same setup is one command: `npx lightsout-harness setup` (add `--full` for the extras). Run it again any time: it skips what's already there and fixes what's missing. Check everything with `npx lightsout-harness doctor`.
+
+**Things you may see, and what to do:**
+
+- **Mac asks for your password.** That's Homebrew, the Mac's app installer. Type your Mac password and press Return. Nothing shows while you type; that's normal.
+- **Mac opens a window to install "command line developer tools".** Click Install, wait, then paste the same line again.
+- **Windows asks "Do you want to allow this app to make changes?"** Click Yes.
+- **Windows says winget is missing.** Open the Microsoft Store, search for "App Installer", click Update, then paste the line again.
+- **At the end it says "Open a new terminal window".** Close the window and open a new one, so it sees the new tools.
+
+### If you use the Claude app
+
+Paste this repo's link into Claude (the desktop app or Claude Code) and say "set up my computer with this". Claude reads the section below and runs the right line for your computer. When it gets to the sign-ins, it tells you exactly what to type, because sign-ins need you in the browser.
+
+### For Claude and other AI assistants
+
+When someone gives you this repo and asks you to set up their computer or install it:
+
+1. Find the operating system. macOS or Linux: run `curl -fsSL https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.sh | bash`. Windows: run `irm https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.ps1 | iex` in PowerShell. For Graphify and Neo4j too, add `-s -- --full` (bash) or use the `-Full` form above (PowerShell). Run it from their project folder if they have one, so the harness is added there too.
+2. Before you run it, tell them in one line that it installs free tools (listed above), each under its own license.
+3. Without a keyboard attached, the setup can't do the browser sign-ins itself. It prints them under **Summary** with `FIX` and an arrow. Tell the person each line exactly: usually `claude auth login` and `gh auth login --web`, typed in their own terminal.
+4. On a Mac with no Homebrew, it installs Node.js in the home folder (no password needed). If Git is missing, a window from Apple opens: tell them to click Install, then run the line again.
+5. Finish with `npx lightsout-harness doctor` and relay anything marked `FIX`.
+
+Never type or ask for their passwords or tokens; every sign-in happens in their browser.
+
+---
+
+## Already set up? The two commands
 
 ```bash
 npx lightsout-harness init
@@ -12,7 +81,7 @@ It combines two ideas:
 - **4D context.** Before Claude thinks, a hook hands it a small slice (about 1,500 tokens) of four dimensions: files (D1), symbols (D2), the calls between them (D3), and time (D4: recent commits plus verified lessons from past mistakes). Pull requests come out right the first time instead of collecting the same review comments.
 - **The dark factory.** A factory with the lights off has no people inside. You describe the work once; Claude plans, builds test-first, checks itself, and ships. There are no approval steps. It stops only when your checks pass or a cap you set is hit.
 
-> Requires Node 18.17+, git, and [Claude Code](https://claude.com/claude-code) (signed in). Works on macOS, Linux and Windows, with GitHub and Bitbucket (Cloud and Server/Data Center).
+> Requires Node 18.17+, git, and [Claude Code](https://claude.com/claude-code) (signed in). The one-line installer above sets all of these up. Works on macOS, Linux and Windows, with GitHub and Bitbucket (Cloud and Server/Data Center).
 
 ---
 
@@ -183,18 +252,20 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 
 | Command | What it does |
 | --- | --- |
+| `setup [--full] [--dry-run] [--no-sign-in] [--no-init]` | Get this computer ready: install what's missing, sign in, add the setup to this repo. |
 | `init [--dry-run] [--no-fable]` | Add or update the setup. |
 | `run "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--allow-dirty] [--no-branch]` | Run the factory. |
 | `restore [<id>] [--list]` | Undo init. |
 | `restore --run <id> [--delete-branch]` | Undo a run. |
-| `doctor` | Check Node, git, Claude Code, sign-ins, config, hooks, graph. |
+| `doctor` | Check Node, git, Claude Code, sign-ins, config, hooks, graph, and the optional extras. |
 | `graph` | Rebuild the code graph now. |
 | `context "<prompt>"` | Show the 4D context a prompt would get. |
 | `lessons prune` | Tidy the lessons file. |
 
 ## Limits, honestly
 
-- The code graph uses fast pattern matching, not a full parser. It's a map for finding things, not a compiler. For deeper graphs you can add a graph MCP server; the hooks still give the 1,500-token summary.
+- The code graph uses fast pattern matching, not a full parser. It's a map for finding things, not a compiler. For a deeper graph, `setup --full` installs [Graphify](https://github.com/safishamsi/graphify) and its Claude Code skill; run `graphify .` in your repo. The hooks still give the 1,500-token summary.
+- Neo4j on Linux has no one-line install, so `setup --full` links to Neo4j's Linux guide instead. On a Mac it installs the Neo4j server with Homebrew (start it with `neo4j console`); on Windows it installs Neo4j Desktop.
 - Lights-out only works as well as your checks. Weak tests mean weak proof. That's why the plan writes the acceptance tests first.
 - Auto-merge needs it to be turned on for the repository (GitHub) or a green build status (Bitbucket). Otherwise the pull request stays open and the run report says so.
 
@@ -202,7 +273,8 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 
 ```bash
 npm test        # node:test, no dependencies; a fake `claude` drives the factory loop
-npm run lint
+npm run lint    # also syntax-checks install.sh (bash) and install.ps1 (PowerShell, on Windows)
+LIGHTSOUT_LOCAL=$PWD bash install.sh --dry-run   # try the installer against this checkout
 ```
 
 CI runs on Ubuntu, macOS and Windows with Node 18, 20 and 22.

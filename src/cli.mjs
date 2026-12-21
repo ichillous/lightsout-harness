@@ -4,6 +4,7 @@ import { init, VERSION } from './init.mjs';
 import { run, EXIT } from './run.mjs';
 import { restore } from './restore.mjs';
 import { doctor } from './doctor.mjs';
+import { setup } from './setup.mjs';
 import { loadConfig, writeJson } from '../harness/hooks/lib/common.mjs';
 import { repoRoot } from '../harness/hooks/lib/git.mjs';
 import { buildGraph, graphPath } from '../harness/hooks/lib/graph.mjs';
@@ -14,6 +15,12 @@ const HELP = `lightsout-harness ${VERSION}
 A lights-out software factory for Claude Code.
 
 Usage:
+  npx lightsout-harness setup [--full] [--dry-run] [--no-sign-in] [--no-init]
+      Get this computer ready: installs Git, Claude Code and the GitHub CLI
+      (and with --full: uv, Graphify and Neo4j) with the right commands for
+      Mac, Windows or Linux, walks you through the sign-ins, then adds the
+      setup to the repo you're in. Safe to run again: skips what's there.
+
   npx lightsout-harness init [--dry-run] [--no-fable]
       Add the 4D setup to this repo: hooks, subagents, skills, lessons memory,
       code graph and a done gate. Backs up every file it changes first.
@@ -45,7 +52,7 @@ Usage:
 Exit codes for run: 0 green, 1 checks still failing, 2 a cap was hit, 3 setup problem.
 `;
 
-const FLAGS_WITH_VALUES = new Set(['minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude']);
+const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -89,6 +96,11 @@ export async function main(argv = process.argv.slice(2)) {
   }
   try {
     switch (cmd) {
+      case 'setup': {
+        const profile = flags.full ? 'full' : flags.profile || process.env.LIGHTSOUT_PROFILE || 'core';
+        const r = setup({ profile, dryRun: !!flags['dry-run'], signIn: !flags['no-sign-in'], initRepo: !flags['no-init'] });
+        return r.ok ? 0 : 1;
+      }
       case 'init':
         init({ dryRun: !!flags['dry-run'], fable: !flags['no-fable'] });
         return 0;
