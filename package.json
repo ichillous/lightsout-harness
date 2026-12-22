@@ -48,5 +48,13 @@
   "homepage": "https://github.com/ichillous/lightsout-harness#readme",
   "bugs": {
     "url": "https://github.com/ichillous/lightsout-harness/issues"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.0"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/claude-agent-sdk": {
+      "optional": true
+    }
   }
 }

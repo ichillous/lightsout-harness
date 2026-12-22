@@ -1,7 +1,7 @@
 // Command line for lightsout-harness. No dependencies: a tiny argument parser.
 import path from 'node:path';
 import { init, VERSION } from './init.mjs';
-import { run, EXIT } from './run.mjs';
+import { run, EXIT, ENGINES } from './run.mjs';
 import { restore } from './restore.mjs';
 import { doctor } from './doctor.mjs';
 import { setup } from './setup.mjs';
@@ -37,6 +37,9 @@ Usage:
         --no-branch       work on the current branch instead of lightsout/<id>
         --permission-mode <mode>  Claude Code permission mode (default auto;
                           bypassPermissions only inside a sandbox)
+        --engine <name>   sdk | cli. sdk drives the Claude Agent SDK in-process;
+                          cli spawns "claude -p". Default: sdk when the SDK is
+                          installed, else cli.
 
   npx lightsout-harness restore [<backup-id>] [--list]
       Undo init: put changed files back and remove the files it added.
@@ -52,7 +55,7 @@ Usage:
 Exit codes for run: 0 green, 1 checks still failing, 2 a cap was hit, 3 setup problem.
 `;
 
-const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude']);
+const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -106,6 +109,7 @@ export async function main(argv = process.argv.slice(2)) {
         return 0;
       case 'run': {
         if (flags.ship && !SHIP_MODES.includes(flags.ship)) throw new Error(`--ship must be one of: ${SHIP_MODES.join(', ')}`);
+        if (flags.engine !== undefined && !ENGINES.includes(flags.engine)) throw new Error(`--engine must be one of: ${ENGINES.join(', ')}`);
         const s = await run(args.join(' '), {
           minutes: num(flags.minutes, 'minutes'),
           usd: num(flags.usd, 'usd'),
@@ -114,6 +118,7 @@ export async function main(argv = process.argv.slice(2)) {
           allowDirty: !!flags['allow-dirty'],
           noBranch: !!flags['no-branch'],
           permissionMode: flags['permission-mode'],
+          engine: flags.engine,
           claudeBin: flags.claude
         });
         return s.exit;

@@ -155,7 +155,25 @@ The defaults are 60 minutes, $20 and 6 rounds. Change them in `.lightsout/config
 npx lightsout-harness run "add CSV export to the orders page" --minutes 90 --usd 30 --rounds 8
 ```
 
-The money cap is passed to Claude Code as `--max-budget-usd` on every call, with what's left. The time cap kills the whole process tree, on Windows too. Each run writes `.lightsout/runs/<id>/report.md` with every call, its cost and the check results.
+The money cap is passed to Claude on every call, with what's left (`--max-budget-usd`, or `maxBudgetUsd` in the SDK). The time cap kills the whole process tree, on Windows too. Each run writes `.lightsout/runs/<id>/report.md` with every call, its cost and the check results.
+
+### Engines: Agent SDK or CLI
+
+`run` can talk to Claude two ways. Both use the same models, caps, checks, hooks and exit codes.
+
+| Engine | How | When |
+| --- | --- | --- |
+| `sdk` | Drives Claude in-process with the [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk). The six harness subagents are registered in code, and the guard also runs as an in-process hook. | Default when the SDK is installed. |
+| `cli` | Spawns `claude -p` for each step. | Default otherwise, or when you name a binary with `--claude`. |
+
+The SDK is optional, so `npx lightsout-harness` still installs nothing extra. To use it:
+
+```bash
+npm install @anthropic-ai/claude-agent-sdk   # in your repo
+npx lightsout-harness run "..." --engine sdk # or set "engine": "sdk" in .lightsout/config.json
+```
+
+`--engine cli` (or `"engine": "cli"`) forces the CLI. With `--engine sdk` and no SDK installed, the run stops with exit code `3` and says what to install.
 
 ### It can't cheat to get green
 
@@ -240,6 +258,7 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
   "models": { "plan": "opus", "build": "sonnet", "scout": "haiku", "oracle": "fable" },
   "ship": "pr-automerge",
   "permissionMode": "auto",
+  "engine": "auto",
   "context": { "tokenCap": 1500, "lessons": 3, "commits": 3, "files": 5 },
   "doneGate": { "enabled": true, "maxStrikes": 5, "checkTimeoutSec": 600 }
 }
@@ -254,7 +273,7 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 | --- | --- |
 | `setup [--full] [--dry-run] [--no-sign-in] [--no-init]` | Get this computer ready: install what's missing, sign in, add the setup to this repo. |
 | `init [--dry-run] [--no-fable]` | Add or update the setup. |
-| `run "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--allow-dirty] [--no-branch]` | Run the factory. |
+| `run "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--engine sdk\|cli] [--allow-dirty] [--no-branch]` | Run the factory. |
 | `restore [<id>] [--list]` | Undo init. |
 | `restore --run <id> [--delete-branch]` | Undo a run. |
 | `doctor` | Check Node, git, Claude Code, sign-ins, config, hooks, graph, and the optional extras. |
@@ -272,7 +291,7 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 ## Develop
 
 ```bash
-npm test        # node:test, no dependencies; a fake `claude` drives the factory loop
+npm test        # node:test, no dependencies; a fake `claude` and a fake Agent SDK drive the factory loop
 npm run lint    # also syntax-checks install.sh (bash) and install.ps1 (PowerShell, on Windows)
 LIGHTSOUT_LOCAL=$PWD bash install.sh --dry-run   # try the installer against this checkout
 ```

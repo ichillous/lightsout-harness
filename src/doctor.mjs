@@ -10,6 +10,7 @@ import { detectHost } from './lib/detect.mjs';
 import { resolveClaude, claudeAvailable, claudeFeatures } from './run.mjs';
 import { HOOK_MARKER } from './lib/merge.mjs';
 import { detectPresent, osKind } from './setup.mjs';
+import { sdkInstalled, SDK_PACKAGE } from './lib/sdk-engine.mjs';
 
 export function doctor({ cwd = process.cwd(), claudeBin, log = console.log } = {}) {
   const rows = [];
@@ -29,6 +30,8 @@ export function doctor({ cwd = process.cwd(), claudeBin, log = console.log } = {
     add(f.maxBudget, 'money cap flag (--max-budget-usd)', 'Update Claude Code; without it the money cap is only checked between rounds.');
     add(f.permissionPrompts, 'no-prompt flag (--permission-prompts)', 'Update Claude Code; without it a permission prompt could wait for a person.');
   }
+
+  add(sdkInstalled(repoRoot(cwd)), `Claude Agent SDK (optional; run uses it when installed)`, `Run: npm install ${SDK_PACKAGE}   (without it, run uses the claude CLI)`, true);
 
   const extras = detectPresent({ os: osKind() });
   add(extras.graphify, 'Graphify (optional extra)', 'Run: npx lightsout-harness setup --full', true);

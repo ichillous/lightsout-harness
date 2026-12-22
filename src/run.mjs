@@ -12,10 +12,29 @@ import { redact } from '../harness/hooks/lib/redact.mjs';
 import { stamp } from './lib/backup.mjs';
 import { scrubEnv } from './lib/env.mjs';
 import { planPrompt, buildPrompt, fixPrompt, shipPrompt } from './lib/prompts.mjs';
-import { init } from './init.mjs';
+import { init, VERSION } from './init.mjs';
 import { mergeSettings } from './lib/merge.mjs';
+import { loadSdk, buildSdkOptions, callSdk, harnessAgents, SDK_PACKAGE } from './lib/sdk-engine.mjs';
 
 export const EXIT = { GREEN: 0, RED: 1, CAP: 2, SETUP: 3 };
+export const ENGINES = ['auto', 'sdk', 'cli'];
+
+/**
+ * Pick how `run` talks to Claude. `sdk` drives the Claude Agent SDK in-process; `cli` spawns `claude -p`.
+ * `auto` (the default) uses the SDK when it is installed, unless a `claude` binary was named with
+ * --claude or LIGHTSOUT_CLAUDE_BIN, and the CLI otherwise.
+ */
+export async function pickEngine({ requested, root, opts = {} }) {
+  const want = requested || 'auto';
+  if (!ENGINES.includes(want)) throw Object.assign(new Error(`engine must be one of: ${ENGINES.join(', ')} (got "${want}").`), { exit: EXIT.SETUP });
+  if (want === 'cli') return { name: 'cli', sdk: null };
+  const namedBin = !!(opts.claudeBin || process.env.LIGHTSOUT_CLAUDE_BIN);
+  if (want === 'auto' && namedBin && !opts.sdkModule) return { name: 'cli', sdk: null };
+  const sdk = await loadSdk({ root, override: opts.sdkModule });
+  if (sdk) return { name: 'sdk', sdk };
+  if (want === 'sdk') throw Object.assign(new Error(`The Claude Agent SDK is not installed. Run "npm install ${SDK_PACKAGE}" in this repo (or next to lightsout-harness), or use --engine cli.`), { exit: EXIT.SETUP });
+  return { name: 'cli', sdk: null };
+}
 
 /** Turn a shell command string plus simple flag arguments into one command line. */
 function commandLine(bin, args) {
@@ -178,10 +197,16 @@ export async function run(request, opts = {}) {
   const root = repoRoot(cwd);
   if (!root) throw Object.assign(new Error('This folder is not inside a git repository.'), { exit: EXIT.SETUP });
 
+  const engine = await pickEngine({ requested: opts.engine || loadConfig(root).engine, root, opts });
   const bin = resolveClaude(opts);
-  const version = claudeAvailable(bin);
-  const features = version ? claudeFeatures(bin) : null;
-  if (!version) throw Object.assign(new Error(`Claude Code was not found ("${bin} --version" failed). Install it from https://claude.com/claude-code, sign in, then run again.`), { exit: EXIT.SETUP });
+  let version = null;
+  let features = null;
+  if (engine.name === 'sdk') version = `Claude Agent SDK ${engine.sdk.version}`;
+  else {
+    version = claudeAvailable(bin);
+    features = version ? claudeFeatures(bin) : null;
+    if (!version) throw Object.assign(new Error(`Claude Code was not found ("${bin} --version" failed). Install it from https://claude.com/claude-code, sign in, then run again.`), { exit: EXIT.SETUP });
+  }
 
   // First run in this repo: set it up.
   let setupFiles = [];
@@ -233,14 +258,17 @@ export async function run(request, opts = {}) {
     const startSha = headSha(root);
     fs.writeFileSync(path.join(runDir, 'request.md'), `${redact(request)}\n`);
     log(`lightsout run ${id}`);
-    log(`  branch ${branch} (from ${baseBranchName} @ ${String(baseSha).slice(0, 7)})  caps: ${cfg.caps.minutes} min, $${cfg.caps.usd}, ${cfg.caps.rounds} rounds  ship: ${cfg.ship}`);
+    log(`  branch ${branch} (from ${baseBranchName} @ ${String(baseSha).slice(0, 7)})  caps: ${cfg.caps.minutes} min, $${cfg.caps.usd}, ${cfg.caps.rounds} rounds  ship: ${cfg.ship}  engine: ${engine.name}`);
 
     const env = { ...scrubEnv(process.env, cfg.secrets.passEnv), LIGHTSOUT_RUN: '1', LIGHTSOUT_RUN_ID: id };
     const timeLeft = () => deadline - Date.now();
     const moneyLeft = () => cfg.caps.usd - spent;
     const capHit = () => (timeLeft() <= 5000 ? 'time' : moneyLeft() <= 0.01 ? 'money' : null);
 
-    const call = async (stage, model, prompt, { resume } = {}) => {
+    // The harness subagents, registered in-process when the SDK drives the run.
+    const agents = engine.name === 'sdk' ? harnessAgents(root, cfg) : null;
+
+    const callCli = (model, prompt, resume) => {
       const args = ['-p', '--output-format', 'json', '--model', model, '--permission-mode', permissionMode];
       if (features.permissionPrompts) args.push('--permission-prompts', 'none');
       if (features.settings) args.push('--settings', runSettings);
@@ -250,8 +278,20 @@ export async function run(request, opts = {}) {
         sessionId = crypto.randomUUID();
         args.push('--session-id', sessionId);
       } else sessionId = null;
+      return callClaude({ bin, args, prompt, cwd: root, env, timeoutMs: timeLeft() });
+    };
+
+    const sdkEnv = { ...env, CLAUDE_AGENT_SDK_CLIENT_APP: `lightsout-harness/${VERSION}` };
+    const callAgentSdk = (model, prompt, resume) => {
+      const resuming = !!(resume && sessionId);
+      if (!resuming) sessionId = crypto.randomUUID();
+      const options = buildSdkOptions({ root, cfg, model, permissionMode, settingsFile: runSettings, env: sdkEnv, budgetUsd: moneyLeft(), resume: resuming ? sessionId : null, sessionId, agents });
+      return callSdk({ sdk: engine.sdk, prompt, options, timeoutMs: timeLeft() });
+    };
+
+    const call = async (stage, model, prompt, { resume } = {}) => {
       const t0 = Date.now();
-      const r = await callClaude({ bin, args, prompt, cwd: root, env, timeoutMs: timeLeft() });
+      const r = engine.name === 'sdk' ? await callAgentSdk(model, prompt, resume) : await callCli(model, prompt, resume);
       const cost = Number((r.result && r.result.total_cost_usd) || 0);
       spent += cost;
       if (r.result && r.result.session_id) sessionId = r.result.session_id;
@@ -372,6 +412,7 @@ export async function run(request, opts = {}) {
       minutes: Number(((Date.now() - started) / 60000).toFixed(1)),
       caps: cfg.caps,
       ship: cfg.ship,
+      engine: engine.name,
       claude: version,
       rounds,
       undo: baseBranchName ? `git checkout ${baseBranchName} && git branch -D ${branch}` : null
@@ -395,6 +436,7 @@ export function renderReport(s) {
     `- **Branch:** ${s.branch} (from ${s.base.branch} @ ${String(s.base.sha).slice(0, 7)})`,
     `- **Spent:** $${s.spentUsd.toFixed(2)} of $${s.caps.usd} · ${s.minutes} of ${s.caps.minutes} min`,
     `- **Ship mode:** ${s.ship}`,
+    `- **Engine:** ${s.engine || 'cli'} (${s.claude || 'unknown'})`,
     '',
     '## Request',
     '',
