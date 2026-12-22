@@ -45,7 +45,7 @@ export async function* query({ prompt, options = {} }) {
       config: await askGuard(options, 'Write', { file_path: path.join(cwd, '.lightsout', 'config.json') }),
       test: await askGuard(options, 'Bash', { command: 'npm test' })
     },
-    env: { LIGHTSOUT_RUN: options.env && options.env.LIGHTSOUT_RUN, SECRET_TOKEN: (options.env && options.env.SECRET_TOKEN) ?? null, PATH: !!(options.env && options.env.PATH) }
+    env: { LIGHTSOUT_RUN: options.env && options.env.LIGHTSOUT_RUN, SECRET_TOKEN: (options.env && options.env.SECRET_TOKEN) ?? null, PATH: !!(options.env && Object.keys(options.env).some((k) => k.toUpperCase() === 'PATH' && options.env[k])) }
   });
   fs.writeFileSync(callsFile, JSON.stringify(calls, null, 2));
   const buildCalls = calls.filter((c) => c.stage === 'build').length;
