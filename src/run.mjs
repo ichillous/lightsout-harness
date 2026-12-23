@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { loadConfig, configPath, CONFIG_DIR, readJson, writeJson, stateDir } from '../harness/hooks/lib/common.mjs';
 import { repoRoot, git, headSha, currentBranch, dirtyFiles } from '../harness/hooks/lib/git.mjs';
 import { runChecks, summarizeFailures, countAddedSkips, killTree } from '../harness/hooks/lib/checks.mjs';
+import { recheckFlags, flagsCheckResult } from '../harness/hooks/lib/verify.mjs';
 import { redact } from '../harness/hooks/lib/redact.mjs';
 import { stamp } from './lib/backup.mjs';
 import { scrubEnv } from './lib/env.mjs';
@@ -415,7 +416,18 @@ export async function run(request, opts = {}) {
       if (skips) notes.push(`Your changes add ${skips} skipped or disabled test(s). Remove the skips and make the tests pass.`);
 
       log(`  checks   running ${cfg.checks.length}`);
-      const { ok, results } = await runChecks(cfg.checks, { cwd: root, timeoutSec: cfg.doneGate.checkTimeoutSec });
+      let { ok, results } = await runChecks(cfg.checks, { cwd: root, timeoutSec: cfg.doneGate.checkTimeoutSec });
+      // Open grounding flags (imports or calls of things that don't exist) fail the round like a red check.
+      let flags = [];
+      try {
+        flags = recheckFlags(root);
+      } catch {
+        flags = [];
+      }
+      if (flags.length) {
+        ok = false;
+        results = [...results, flagsCheckResult(flags)];
+      }
       rounds[rounds.length - 1].checks = results.map((x) => ({ name: x.name, ok: x.ok, skipped: !!x.skipped }));
       log(`  checks   ${results.map((x) => `${x.name} ${x.skipped ? 'skipped' : x.ok ? 'pass' : 'FAIL'}`).join(', ')}`);
       // Keep the code graph (and Neo4j, when it's up) in step with what this round built.

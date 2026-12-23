@@ -36,5 +36,8 @@ one-time hookup in the owner portal (keys, scanners, printers, EDI partners).
    live dashboard for the owner (map, hot spots, tests, build progress, lessons). Done: `graph up`,
    `dashboard`, the `lightsout-neo4j` skill. Not yet verified against a real Neo4j server (tests use a
    fake Query API). See [neo4j.md](neo4j.md).
+   Grounding for an AI-only workflow: the file's real map before every edit, a check for made-up
+   imports and calls after it, the done gate failing on open flags, and `graph bench`. Done. Measured
+   against a fake Neo4j and synthetic repos; real hallucination rates not measured yet.
 5. Day 6: Owner portal (keys, devices, data import).
 6. Day 7: Polish, public demo video, README story.

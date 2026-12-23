@@ -225,6 +225,14 @@ What happens:
 
 Neo4j can't run here? Everything still works on `graph.json`; `doctor` and `graph status` say so in one line. Details, sources and limits: [docs/neo4j.md](docs/neo4j.md).
 
+### Grounding: built for an AI-only workflow
+
+The graph is for Claude first. It keeps Claude building against the real code instead of guessing:
+
+- **Before every edit**, Claude gets the file's real map: what it defines, which files use which of its names, what it imports, and the tests to run. A new file gets the names already in its folder. From Neo4j in a 250 ms budget, or `graph.json` on smaller repos.
+- **After every edit**, a check flags imports of files or packages that don't exist, named imports the target doesn't define, and calls of names nothing defines (JavaScript and TypeScript; Python imports). Claude sees the flags at once, and the done gate fails until they're fixed.
+- `npx lightsout-harness graph bench` times the lookups on your repo. Measured numbers, and what is not measured yet, are in [docs/neo4j.md](docs/neo4j.md#grounding-the-graph-is-for-claude-first).
+
 ## Dashboard
 
 ```bash
@@ -381,6 +389,7 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 | `doctor` | Check Node, git, Claude Code, sign-ins, config, hooks, graph, Neo4j, the dashboard and the optional extras. |
 | `graph` | Bring the code graph up to date now (and Neo4j, if it's up). |
 | `graph up` / `down` / `status` / `sync` / `rebuild` / `queries` | Run this repo's Neo4j and its code graph. See "Code graph (Neo4j)". |
+| `graph bench [--samples n]` | Time the lookup Claude gets before each edit, from Neo4j and `graph.json`, and the whole hook. |
 | `dashboard [--port n] [--background]` | The live dashboard on 127.0.0.1. |
 | `context "<prompt>"` | Show the 4D context a prompt would get. |
 | `lessons prune` | Tidy the lessons file. |
@@ -388,6 +397,7 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 ## Limits, honestly
 
 - The code graph uses fast pattern matching, not a full parser. It's a map for finding things, not a compiler: calls and test coverage are best effort. For a deeper graph, `setup --full` installs [Graphify](https://github.com/safishamsi/graphify) and its Claude Code skill; run `graphify .` in your repo. The hooks still give the 1,500-token summary.
+- The grounding check proves only what it can see on disk: JavaScript and TypeScript fully, Python imports only, other languages not yet. It is tuned to flag nothing it can't prove, so it can miss things. How much it lowers made-up code in real sessions is not measured yet.
 - Neo4j Community Edition is one server (no cluster), licensed GPL v3. The harness only installs and talks to it; it doesn't ship Neo4j's code, and the harness stays MIT. Windows without Docker needs Java 21. Linux without Docker or apt/yum gets a link. See [docs/neo4j.md](docs/neo4j.md).
 - Lights-out only works as well as your checks. Weak tests mean weak proof. That's why the plan writes the acceptance tests first.
 - Auto-merge needs it to be turned on for the repository (GitHub) or a green build status (Bitbucket). Otherwise the pull request stays open and the run report says so.

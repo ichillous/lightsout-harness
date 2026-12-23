@@ -1,6 +1,6 @@
 ---
 name: lightsout-neo4j
-description: Sets up and keeps up the code graph in Neo4j and the live dashboard, end to end, with no questions to the user. Use at the start of work on a big app, when the session note says "Neo4j: off", when the context hook seems thin on a large repo, when asked for the code graph, Neo4j or the dashboard, and after big refactors.
+description: Sets up and keeps up the code graph in Neo4j and the live dashboard, end to end, with no questions to the user, and grounds every edit in it (query before writing, fix every grounding flag). Use at the start of work on a big app, when the session note says "Neo4j: off", when the context hook seems thin on a large repo, when asked for the code graph, Neo4j or the dashboard, and after big refactors.
 ---
 
 # Code graph in Neo4j, and the dashboard
@@ -52,8 +52,19 @@ graph sync, so it stays current during the build and after.
 - After a big refactor, a branch switch or a merge, run `npx lightsout-harness graph sync`.
 - If Neo4j looks wrong (counts drift from the code), run `npx lightsout-harness graph rebuild`.
 
-## Use it while you build
-- The context hook already pulls callers, blast radius, covering tests and hot spots from Neo4j.
+## Use it while you build: query the graph before you write
+The graph is there so you build against the real code, not a guess. Before you write:
+- Read the `[lightsout grounding]` note the hook puts next to every Edit or Write: what the file defines,
+  who uses which of its names, what it imports, which tests cover it. Keep those names and signatures
+  working, or change the callers it lists in the same piece of work.
+- Before you use a name from another file, make sure it exists: `npx lightsout-harness context "<name>"`
+  shows where it is defined. Never import or call a name you have not seen in the code or the graph.
+- After every edit the grounding check looks for imports of files or packages that don't exist, named
+  imports the target doesn't define, and calls of names nothing defines. Fix every
+  `[lightsout grounding check]` flag before you call the work done; the done gate fails while any is open.
+  If the checker is wrong, add `// lightsout-allow: <name> <why>` in that file instead of working around it.
+- `npx lightsout-harness graph bench` shows how fast the lookups are on this repo.
+- The context hook also pulls callers, blast radius, covering tests and hot spots from Neo4j.
 - Before changing a file many others import, look at its blast radius in the context block and run the
   tests it lists.
 - Saved queries for Neo4j Browser: `npx lightsout-harness graph queries`.

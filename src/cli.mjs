@@ -16,6 +16,8 @@ import { startDashboard, ensureDashboard, runningDashboard } from './dashboard.m
 import { PKG_ROOT } from './init.mjs';
 import { loadLessons, pruneLessons, writeLessons } from '../harness/hooks/lib/lessons.mjs';
 import { buildContext } from '../harness/hooks/lib/context.mjs';
+import { benchGrounding, renderBench, GROUND_HOOK } from './lib/bench.mjs';
+import { neo4jFor } from '../harness/hooks/lib/neo4j.mjs';
 
 const HELP = `lightsout-harness ${VERSION}
 A lights-out software factory for Claude Code.
@@ -79,6 +81,8 @@ Usage:
   npx lightsout-harness graph sync      Sync what changed (resumes a partial sync).
   npx lightsout-harness graph rebuild   Wipe and rebuild the graph from the code.
   npx lightsout-harness graph queries   Print saved queries for Neo4j Browser.
+  npx lightsout-harness graph bench     Time the lookup Claude gets before each edit (Neo4j and graph.json)
+                                        on this repo, and the whole hook end to end.
 
   npx lightsout-harness dashboard [--port <n>] [--background]
       Open the live dashboard on http://127.0.0.1:4747/ (read-only, this computer only):
@@ -92,7 +96,7 @@ Usage:
 Exit codes for run: 0 green, 1 checks still failing, 2 a cap was hit, 3 setup problem.
 `;
 
-const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine', 'blueprint', 'dir', 'port', 'idle-minutes']);
+const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine', 'blueprint', 'dir', 'port', 'idle-minutes', 'samples']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -270,11 +274,17 @@ async function graphCommand(sub, flags) {
       return 0;
     case 'status':
       return (await graphStatus(root)).ok ? 0 : 1;
+    case 'bench': {
+      const client = neo4jFor(root, cfg, { ignoreDown: true, timeoutMs: 5000 });
+      const r = await benchGrounding(root, { client, samples: flags.samples ? Number(flags.samples) : 30, hookScript: GROUND_HOOK(PKG_ROOT) });
+      console.log(renderBench(r));
+      return r.error ? 1 : 0;
+    }
     case 'queries':
       console.log(fs.readFileSync(path.join(PKG_ROOT, 'harness', 'neo4j', 'queries.cypher'), 'utf8'));
       return 0;
     default:
-      throw new Error('Usage: lightsout-harness graph [up | down | status | sync | rebuild | queries]');
+      throw new Error('Usage: lightsout-harness graph [up | down | status | sync | rebuild | queries | bench]');
   }
 }
 

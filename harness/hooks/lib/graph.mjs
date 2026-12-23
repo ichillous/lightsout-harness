@@ -162,7 +162,7 @@ function eligible(rel, secrets) {
 const noExt = (p) => p.replace(/\.[^./]+$/, '');
 const stemOf = (p) => noExt(p.split('/').pop());
 
-const JS_TRIES = ['', '.ts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.mts', '.cts', '.vue', '.svelte', '/index.ts', '/index.tsx', '/index.js', '/index.mjs', '/index.jsx'];
+export const JS_TRIES = ['', '.ts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.mts', '.cts', '.vue', '.svelte', '/index.ts', '/index.tsx', '/index.js', '/index.mjs', '/index.jsx'];
 
 /**
  * Resolves import strings to files in the graph. Relative imports resolve exactly; package-style

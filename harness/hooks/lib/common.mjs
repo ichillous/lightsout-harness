@@ -37,6 +37,8 @@ export const DEFAULT_CONFIG = Object.freeze({
       windowsZipVersion: '2026.11.0'
     }
   },
+  // Grounding: the code map before every edit, and the check for made-up imports and calls after it.
+  grounding: { enabled: true, budgetMs: 250, maxGraphJsonBytes: 10_000_000, checkEdits: true },
   dashboard: { autoStart: true, port: 4747 },
   secrets: {
     denyGlobs: ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'credentials.json', '*.keystore', '.npmrc', '.pypirc', '.netrc'],

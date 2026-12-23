@@ -22,8 +22,11 @@ export function hookEntries(prefix = '${CLAUDE_PROJECT_DIR}/.claude/lightsout/ho
   return {
     SessionStart: [{ hooks: [h('session-start.mjs', 60)] }],
     UserPromptSubmit: [{ hooks: [h('retrieve-context.mjs', 30)] }],
-    PreToolUse: [{ matcher: 'Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|PowerShell', hooks: [h('guard.mjs', 15)] }],
-    PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [h('graph-update.mjs', 10)] }],
+    PreToolUse: [
+      { matcher: 'Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|PowerShell', hooks: [h('guard.mjs', 15)] },
+      { matcher: 'Edit|Write|MultiEdit', hooks: [h('ground.mjs', 10)] }
+    ],
+    PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [h('graph-update.mjs', 10), h('verify-edit.mjs', 15)] }],
     Stop: [{ hooks: [h('done-gate.mjs', 1800)] }]
   };
 }
