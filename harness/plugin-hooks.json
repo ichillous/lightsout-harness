@@ -12,6 +12,12 @@
         "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/harness/hooks/guard.mjs"], "timeout": 15 }]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/harness/hooks/graph-update.mjs"], "timeout": 10 }]
+      }
+    ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/harness/hooks/done-gate.mjs"], "timeout": 1800 }] }
     ]

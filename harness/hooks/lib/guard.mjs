@@ -5,8 +5,16 @@ function base(p) {
   return String(p || '').replace(/\\/g, '/').split('/').pop();
 }
 
+/** The harness keeps its own secrets (the Neo4j password) here. Agents never read them. */
+export const SECRETS_FOLDER = '.lightsout/secrets';
+
+function inSecretsFolder(p) {
+  return String(p || '').replace(/\\/g, '/').includes(SECRETS_FOLDER);
+}
+
 export function isSecretFile(p, secrets = DEFAULT_CONFIG.secrets) {
   if (!p) return false;
+  if (inSecretsFolder(p)) return true;
   const b = base(p);
   if ((secrets.allowGlobs || []).some((g) => globMatch(g, b))) return false;
   return (secrets.denyGlobs || []).some((g) => globMatch(g, b));
@@ -50,6 +58,7 @@ export function judge(tool, input = {}, opts = {}) {
 
   if (tool === 'Bash' || tool === 'PowerShell') {
     const cmd = String(input.command || '');
+    if (inSecretsFolder(cmd) || /\bneo4j\.json\b/.test(cmd)) return deny('lightsout: .lightsout/secrets holds the harness passwords. Agents never read them. Neo4j is reached through the harness, never with the password.');
     if (SECRET_WORDS.test(cmd)) return deny('lightsout: that command touches a secrets file. Use the variable name, never the value.');
     if (SECRET_NAMES.test(cmd) && /\b(?:echo|printf|Write-(?:Host|Output)|cat|curl\s[^|]*-d)\b/i.test(cmd)) {
       return deny('lightsout: printing a secret variable is blocked.');
