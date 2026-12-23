@@ -1,7 +1,7 @@
 {
   "name": "lightsout-harness",
   "version": "0.2.0",
-  "description": "A lights-out software factory for Claude Code. One command sets up a whole new Mac, Windows or Linux computer (Node, Git, Claude Code, GitHub CLI, optional Graphify and Neo4j) and any repo: 4D context, a done gate and guard rails. One more runs the factory end to end with no human in the loop.",
+  "description": "A lights-out software factory for Claude Code, sized for big codebases. One command sets up a whole new Mac, Windows or Linux computer (Node, Git, Claude Code, GitHub CLI, Neo4j for the code graph, optional Graphify) and any repo: 4D context from a code graph in Neo4j, a live dashboard, a done gate and guard rails. One more runs the factory end to end with no human in the loop.",
   "type": "module",
   "bin": {
     "lightsout-harness": "bin/lightsout-harness.js",
@@ -38,7 +38,8 @@
     "setup",
     "installer",
     "graphify",
-    "neo4j"
+    "neo4j",
+    "dashboard"
   ],
   "author": "Isiah Chillous",
   "license": "MIT",

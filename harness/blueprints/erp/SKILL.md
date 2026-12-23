@@ -30,5 +30,8 @@ Each reference file lists tests named `T-<module>-<n>`. Write them first, as rea
 - `T-core-2` a failed write leaves no partial rows and no audit entry.
 - `T-core-3` the MCP smoke check passes (`node ops/mcp/smoke.mjs ops/mcp/server.mjs`).
 
+## Use the code graph
+An ERP grows into thousands of files. Before you change a module, read the 4D context block: callers, blast radius and the tests that cover the files come from the code graph (Neo4j when it is up, else `.lightsout/graph.json`). If the session note says "Neo4j: off", follow the `lightsout-neo4j` skill first. The owner watches the build on the dashboard (`npx lightsout-harness dashboard`).
+
 ## The ops server (Claude runs it)
 `ops/mcp/` holds a zero-dependency MCP server with 10 tools: `list_items`, `get_stock`, `receive_po`, `create_work_order`, `move_work_order`, `create_sales_order`, `ship_order`, `print_labels`, `whats_late`, `search_audit`. Write tools need `reason`. Its `README.md` lists the REST routes the http adapter calls. If the app's routes differ, change the adapter, not the tools.
