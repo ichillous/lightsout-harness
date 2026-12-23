@@ -35,7 +35,7 @@ test('day: the scripted day runs over stdio MCP against the real app, then every
     const r = await runDemo({ dir, log: (l) => lines.push(l) });
     assert.equal(r.ok, true, r.error);
     const out = lines.join('\n');
-    assert.match(out, /connected \(10 tools\)/);
+    assert.match(out, /connected \(11 tools\)/);
     assert.match(out, /07:00 {2}What's late\? 3 things: PO-1001/);
     assert.match(out, /All of it went to QA-HOLD/);
     assert.match(out, /Tried to receive PO-1001 again: refused .* Nothing changed\./);
@@ -75,7 +75,7 @@ test('day: Claude over MCP gets tool errors it can fix, and the app enforces the
   let mcp;
   try {
     mcp = await connectMcp({ server: path.join('ops', 'mcp', 'server.mjs'), cwd: dir, env: { OPS_ADAPTER: 'http', OPS_API_URL: `${app.url}/api`, OPS_API_TOKEN: 'test-token-1234567890' } });
-    assert.equal(mcp.tools.length, 10);
+    assert.equal(mcp.tools.length, 11);
     const noReason = await mcp.call('ship_order', { so: 'SO-5002' });
     assert.equal(noReason.ok, false);
     assert.match(noReason.text, /needs a "reason"/);

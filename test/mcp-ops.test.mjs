@@ -13,7 +13,7 @@ import { TOOLS } from '../harness/templates/mcp-ops/tools.mjs';
 
 const TPL = path.join(ROOT, 'harness', 'templates', 'mcp-ops');
 const SERVER = path.join(TPL, 'server.mjs');
-const TOOL_NAMES = ['list_items', 'get_stock', 'receive_po', 'create_work_order', 'move_work_order', 'create_sales_order', 'ship_order', 'print_labels', 'whats_late', 'search_audit'];
+const TOOL_NAMES = ['list_items', 'get_stock', 'receive_po', 'create_work_order', 'move_work_order', 'create_sales_order', 'ship_order', 'print_labels', 'whats_late', 'search_audit', 'connection_status'];
 const WRITES = ['receive_po', 'create_work_order', 'move_work_order', 'create_sales_order', 'ship_order', 'print_labels'];
 
 /** Start the server as a child process and talk JSON-RPC to it, one message per line. */
@@ -102,13 +102,13 @@ test('mcp: handshake, version negotiation, ping, and notifications get no answer
     assert.equal(s.lines.length, before + 1, 'notifications must not get a response');
     // stdout carries only JSON-RPC messages; the ready line went to stderr.
     assert.ok(s.lines.every((l) => JSON.parse(l).jsonrpc === '2.0'));
-    assert.match(s.stderr(), /ready: 10 tools, memory adapter/);
+    assert.match(s.stderr(), /ready: 11 tools, memory adapter/);
   } finally {
     await s.stop();
   }
 });
 
-test('mcp: tools/list has the 10 ERP tools; writes require a reason, reads are read-only', async () => {
+test('mcp: tools/list has the 11 ERP tools; writes require a reason, reads are read-only', async () => {
   const s = startServer();
   try {
     await s.init();
@@ -353,7 +353,7 @@ test('mcp smoke check: passes on the template, fails on a broken server or a mis
   const smoke = path.join(TPL, 'smoke.mjs');
   const ok = spawnSync(process.execPath, [smoke, SERVER, '--expect', TOOL_NAMES.join(',')], { encoding: 'utf8', timeout: 30000 });
   assert.equal(ok.status, 0, ok.stderr);
-  assert.match(ok.stdout, /mcp-smoke: ok \(10 tools, protocol 2025-06-18\)/);
+  assert.match(ok.stdout, /mcp-smoke: ok \(11 tools, protocol 2025-06-18\)/);
   const missing = spawnSync(process.execPath, [smoke, SERVER, '--expect', 'list_items,teleport'], { encoding: 'utf8', timeout: 30000 });
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /missing tools: teleport/);

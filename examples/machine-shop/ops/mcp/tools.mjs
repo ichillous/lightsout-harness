@@ -1,4 +1,4 @@
-// The ERP tools Claude uses to run the plant. Each tool maps to one adapter method.
+// The ERP tools Claude uses to run the plant (11). Each tool maps to one adapter method.
 // Write tools need a `reason`; the adapter writes it to the audit log with the change.
 // Read tools never write anything.
 
@@ -129,6 +129,14 @@ export const TOOLS = [
     write: false,
     inputSchema: obj({ entity: { type: 'string', maxLength: 40 }, id: ID, tool: { type: 'string', maxLength: 40 }, actor: { type: 'string', maxLength: 80 }, text: { type: 'string', maxLength: 100 }, since: DATE, limit: { type: 'integer', minimum: 1, maximum: 500 } }),
     method: 'searchAudit'
+  },
+  {
+    name: 'connection_status',
+    title: 'Connection status',
+    description: 'Which outside hookups the owner has finished in the owner portal (carriers, email, accounting, label printers, EDI partners). Yes or no only: never keys, addresses or settings. A hookup that is not done is the owner\'s to make in the portal.',
+    write: false,
+    inputSchema: obj({}),
+    method: 'connectionStatus'
   }
 ];
 

@@ -6,7 +6,7 @@ No dependencies. Node 18.17+. MCP protocol 2025-06-18 over stdio.
 | File | What it is |
 | --- | --- |
 | `server.mjs` | The MCP server (initialize, ping, tools/list, tools/call). |
-| `tools.mjs` | The 10 ERP tools and their JSON Schemas. |
+| `tools.mjs` | The 11 ERP tools and their JSON Schemas. |
 | `adapter.mjs` | Connects tools to the app. `http` calls the app's REST API; `memory` is a demo plant for tests. |
 | `schema.mjs` | Checks tool input against its schema at call time. |
 | `smoke.mjs` | Starts the server, lists the tools, stops. The factory runs this as a check. |
@@ -23,7 +23,8 @@ node ops/mcp/smoke.mjs ops/mcp/server.mjs                        # smoke check
 
 ## Rules
 
-- Reads (`list_items`, `get_stock`, `whats_late`, `search_audit`) never write.
+- Reads (`list_items`, `get_stock`, `whats_late`, `search_audit`, `connection_status`) never write.
+- `connection_status` returns yes/no per hookup from the owner portal. The server never sees keys, addresses or portal settings.
 - Writes need a `reason`. The app saves it in the audit log in the same transaction as the change.
   The HTTP adapter sends it in the body and in `X-Audit-Reason`, plus `X-Audit-Actor` and an `Idempotency-Key`.
 - Bad input, business-rule errors and app errors come back as tool errors (`isError: true`) so Claude can fix
@@ -43,6 +44,7 @@ node ops/mcp/smoke.mjs ops/mcp/server.mjs                        # smoke check
 | `print_labels` | `POST /labels/print` |
 | `whats_late` | `GET /reports/late?asOf&horizonDays` |
 | `search_audit` | `GET /audit?entity&id&tool&actor&text&since&limit` |
+| `connection_status` | `GET /connections/status` (yes/no only) |
 
 Errors: any non-2xx status with `{ "error": "plain words" }`. Change the routes in `adapter.mjs` if your app
 uses others, but keep the tool names and schemas.

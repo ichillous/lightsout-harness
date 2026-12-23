@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-// The ERP's HTTP server: a REST API under /api and the dashboard at /. No dependencies.
+// The ERP's HTTP server: a REST API under /api, the dashboard at /, and the owner portal at /portal.
+// No dependencies.
 //
 //   node app/server.mjs                 # http://127.0.0.1:3000, data in data/erp.json
 //   PORT=0 node app/server.mjs          # any free port; the ready line says which
 //
 // Settings (environment): PORT, HOST (default 127.0.0.1), ERP_CONFIG (default erp.config.json),
 // ERP_DATA (default data/erp.json), ERP_SEED=none (start empty), ERP_API_TOKEN (require
-// "Authorization: Bearer <token>" on /api), ERP_EXIT_ON_STDIN_END=1 (stop when the parent closes stdin).
+// "Authorization: Bearer <token>" on /api), ERP_EXIT_ON_STDIN_END=1 (stop when the parent closes stdin),
+// ERP_PORTAL_KEY (key for the portal's saved API keys; else data/portal.key is made), ERP_SECURE_COOKIES=1
+// (behind an https proxy), ERP_CARRIER_LIVE=1 (let a hooked-up carrier be called for real; off by default).
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -17,6 +20,8 @@ import { openStore } from './store.mjs';
 import { createErp, emptyDb, ErpError } from './erp.mjs';
 import { buildSeed } from './seed.mjs';
 import { dashboardHtml } from './dashboard.mjs';
+import { createPortal } from './portal.mjs';
+import { carrierStatus } from './carriers.mjs';
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BODY = 1024 * 1024;
@@ -75,7 +80,8 @@ export const ROUTES = [
   ['POST', '/invoices/:invoice/void', 'voidInvoice'],
   ['POST', '/invoices/:invoice/payments', 'recordPayment'],
   ['GET', '/reports/late', 'late'], // mcp whats_late
-  ['GET', '/audit', 'searchAudit'] // mcp search_audit
+  ['GET', '/audit', 'searchAudit'], // mcp search_audit
+  ['GET', '/connections/status', 'connectionStatus'] // mcp connection_status: yes/no per hookup, from the owner portal
 ].map(([method, pattern, op]) => {
   const keys = [];
   const re = new RegExp(`^${pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)'))}$`);
@@ -123,8 +129,11 @@ function readBody(req) {
   });
 }
 
-/** The request handler. token: when set, every /api call needs "Authorization: Bearer <token>". */
-export function createApp({ erp, token = null, log = () => {} }) {
+/**
+ * The request handler. token: when set, every /api call needs "Authorization: Bearer <token>".
+ * portal: the owner portal (optional). carriers: name -> { live, adapter } for live carrier calls.
+ */
+export function createApp({ erp, token = null, log = () => {}, portal = null, carriers = null }) {
   const cfg = erp.config;
   const want = token ? crypto.createHash('sha256').update(token).digest() : null;
   const tokenOk = (req) => {
@@ -132,11 +141,32 @@ export function createApp({ erp, token = null, log = () => {} }) {
     return !!m && crypto.timingSafeEqual(crypto.createHash('sha256').update(m[1].trim()).digest(), want);
   };
 
+  // Live carrier call, after the shipment is saved. Off unless the carrier is hooked up AND ERP_CARRIER_LIVE=1.
+  function buyCarrierLabel(shipment) {
+    const c = shipment && shipment.carrier ? carriers(shipment.carrier) : null;
+    if (!c || !c.live || !c.adapter || shipment.tracking) return;
+    c.adapter
+      .buyLabel(shipment)
+      .then((r) => erp.write('setShipmentTracking', { shipment: shipment.shipment, tracking: r.tracking }, { actor: `carrier:${c.adapter.name}`, role: 'owner', reason: 'carrier answered' }))
+      .catch((err) => {
+        log(`carrier ${shipment.carrier}: ${err && err.message ? err.message : 'failed'}`);
+        try {
+          erp.write('setShipmentTracking', { shipment: shipment.shipment, error: err && err.message ? err.message : 'failed' }, { actor: `carrier:${shipment.carrier}`, role: 'owner', reason: 'carrier call failed' });
+        } catch {
+          // the shipment stays as saved
+        }
+      });
+  }
+
   return async function handle(req, res) {
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) return send(res, 200, dashboardHtml(cfg.plant.name), { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'" });
       if (url.pathname === '/favicon.ico') return send(res, 204, '');
+      if (url.pathname === '/portal' || url.pathname.startsWith('/portal/')) {
+        if (portal) return await portal.handle(req, res, url);
+        return send(res, 404, { error: 'The owner portal is not on in this app.' });
+      }
       if (!url.pathname.startsWith('/api/') && url.pathname !== '/api') return send(res, 404, { error: 'Not found.' });
       const route = url.pathname.replace(/^\/api/, '').replace(/\/+$/, '') || '/';
       if (route === '/health') return send(res, 200, { ok: true, plant: cfg.plant.name, problems: erp.verify() });
@@ -167,6 +197,8 @@ export function createApp({ erp, token = null, log = () => {} }) {
       const role = actor.startsWith('mcp:') ? 'ops-agent' : claimed || 'owner';
       const ctx = { actor, role, endpoint: `${match.method} /api${match.pattern}`, requestId: req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : null };
 
+      // Which hookups the owner has made: yes/no only, never keys, addresses or portal settings.
+      if (match.op === 'connectionStatus') return send(res, 200, portal ? portal.connectionStatus() : { note: 'This app has no owner portal.' });
       if (match.method === 'GET') {
         const out = erp.read(match.op, { ...Object.fromEntries(url.searchParams), ...params }, ctx);
         if (out && out.contentType) return send(res, 200, out.body, { 'Content-Type': out.contentType });
@@ -176,6 +208,7 @@ export function createApp({ erp, token = null, log = () => {} }) {
       ctx.reason = body.reason !== undefined ? String(body.reason) : decode(req.headers['x-audit-reason']);
       delete body.reason;
       const result = erp.write(match.op, { ...body, ...params }, ctx);
+      if (match.op === 'shipOrder' && carriers && !ctx.replayed) buyCarrierLabel(result);
       return send(res, 200, result, ctx.replayed ? { 'Idempotent-Replayed': 'true' } : {});
     } catch (err) {
       if (err instanceof ErpError) return send(res, err.status, { error: err.message });
@@ -186,23 +219,30 @@ export function createApp({ erp, token = null, log = () => {} }) {
 }
 
 /** Start the app. Returns { url, erp, store, close }. port 0 picks a free port. */
-export async function startServer({ config, configFile, dataFile = null, port = 3000, host = '127.0.0.1', token = null, seed = true, now, log = () => {} } = {}) {
+export async function startServer({ config, configFile, dataFile = null, port = 3000, host = '127.0.0.1', token = null, seed = true, now, log = () => {}, portal: portalOpts = {}, env = process.env } = {}) {
   const cfg = config || loadConfig(configFile);
   const store = openStore({ file: dataFile, seed: () => (seed ? buildSeed(cfg, { now }) : emptyDb()) });
-  const erp = createErp({ config: cfg, store, now, secrets: token ? [token] : [] });
-  const server = http.createServer(createApp({ erp, token, log }));
+  let portal = null;
+  const carriers = (name) => carrierStatus(portal, name, { env, shipper: { name: cfg.plant.name } });
+  const erp = createErp({ config: cfg, store, now, secrets: token ? [token] : [], carriers: (name) => {
+    const c = carriers(name);
+    return { configured: c.configured, live: c.live };
+  } });
+  if (portalOpts !== false) portal = createPortal({ dataDir: dataFile ? path.dirname(dataFile) : null, erp, store, now, log, env: { ...env, ERP_API_TOKEN: token || '' }, ...portalOpts });
+  const server = http.createServer(createApp({ erp, token, log, portal, carriers }));
   server.keepAliveTimeout = 2000;
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, resolve);
   });
   const url = `http://${host.includes(':') ? `[${host}]` : host}:${server.address().port}`;
+  if (portal) portal.setAddress({ url, host, port: server.address().port, token: !!token });
   const close = () =>
     new Promise((resolve) => {
       server.close(() => resolve());
       if (server.closeAllConnections) server.closeAllConnections();
     });
-  return { url, erp, store, server, close };
+  return { url, erp, store, server, portal, close };
 }
 
 function isMain() {
@@ -231,7 +271,8 @@ if (isMain()) {
     log(err instanceof ConfigError ? err.message : err.code === 'EADDRINUSE' ? `Port ${env.PORT || 3000} is in use. Set PORT to another number.` : `Could not start: ${err.message}`);
     process.exit(1);
   }
-  console.log(`ERP ready at ${app.url}  (dashboard ${app.url}/  API ${app.url}/api)`);
+  console.log(`ERP ready at ${app.url}  (dashboard ${app.url}/  API ${app.url}/api  owner portal ${app.url}/portal)`);
+  if (app.portal && !app.portal.hasOwner()) console.log('Owner portal: set the owner password first with: npm run owner-password');
   let stopping = false;
   const stop = () => {
     if (stopping) return;

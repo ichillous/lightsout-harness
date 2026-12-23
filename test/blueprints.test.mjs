@@ -44,7 +44,7 @@ test('erp blueprint: valid frontmatter, every module file, each with states, inv
   for (const m of ['purchasing-receiving', 'production', 'sales-shipping', 'invoices']) assert.match(fs.readFileSync(path.join(bp.dir, `references/${m}.md`), 'utf8'), /states/i, m);
   assert.match(fs.readFileSync(path.join(bp.dir, 'references/plant-to-config.md'), 'utf8'), /```json[\s\S]*"modules"[\s\S]*"roles"[\s\S]*```/);
   assert.equal(bp.ops.dir, 'ops/mcp');
-  assert.equal(bp.ops.tools.length, 10);
+  assert.equal(bp.ops.tools.length, 11);
   assert.equal(repoSkillPath(bp), SKILL);
   assert.equal(smokeCheck(bp).cmd, `node .claude/lightsout/mcp-smoke.mjs ops/mcp/server.mjs --expect ${bp.ops.tools.join(',')}`);
   assert.throws(() => getBlueprint('crm'), (err) => err.exit === EXIT.SETUP && /blueprint list/.test(err.message));

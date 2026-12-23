@@ -270,6 +270,23 @@ With `--blueprint`:
 2. The plan and build prompts tell Claude to read it first.
 3. Before the first build round, the harness copies the MCP ops server into `ops/mcp/` (only if it isn't there) and adds a check, `mcp-smoke`, that starts the server and lists its tools. The work isn't green until that passes too.
 
+## Owner portal
+
+The plant owner's one touch point, built into every ERP the factory makes (and the machine-shop demo) at
+`/portal`. Claude builds and runs the rest; the owner hooks it up to the outside world here, once:
+
+- **Connections**: UPS, FedEx, email and accounting keys, encrypted on the plant's computer, shown back only as the last 4.
+- **Devices**: label printers by IP with a "print a test label" button (saved to a file when no printer answers), and a scanner test.
+- **Network**: where the app listens, and a one-click check that Claude's MCP server can reach it.
+- **EDI partners**: "needs certification" until the owner marks a test the partner confirmed.
+- **Import**: old data from Excel (CSV) with a preview, column matching and a dry run first; screenshots are queued for Claude to read. Imports never stop the running app.
+- **Activity**: every portal change, with no secret values.
+
+The password is set from a terminal (`npm run owner-password`), never the web. Sign-in is rate limited, the
+session cookie is HttpOnly and SameSite=Strict, and every form has a CSRF token. Claude never sees a key: the
+MCP tool `connection_status` says only which hookups are done. Not verified yet: live carrier calls (UPS),
+real print jobs, email, accounting and EDI exchange. See [examples/machine-shop/README.md](examples/machine-shop/README.md).
+
 ## Try the demo
 
 See the whole idea in one command: a 20-person machine shop, described in one paragraph, with a finished ERP that Claude runs over MCP. No Claude account needed.
