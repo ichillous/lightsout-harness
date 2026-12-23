@@ -12,10 +12,30 @@ import { redact } from '../harness/hooks/lib/redact.mjs';
 import { stamp } from './lib/backup.mjs';
 import { scrubEnv } from './lib/env.mjs';
 import { planPrompt, buildPrompt, fixPrompt, shipPrompt } from './lib/prompts.mjs';
-import { init } from './init.mjs';
+import { init, VERSION } from './init.mjs';
 import { mergeSettings } from './lib/merge.mjs';
+import { loadSdk, buildSdkOptions, callSdk, harnessAgents, SDK_PACKAGE } from './lib/sdk-engine.mjs';
+import { getBlueprint, repoSkillPath, smokeCheck, opsTemplateFiles, mcpJsonFor, REPO_SMOKE, SMOKE_CHECK_NAME } from './lib/blueprints.mjs';
 
 export const EXIT = { GREEN: 0, RED: 1, CAP: 2, SETUP: 3 };
+export const ENGINES = ['auto', 'sdk', 'cli'];
+
+/**
+ * Pick how `run` talks to Claude. `sdk` drives the Claude Agent SDK in-process; `cli` spawns `claude -p`.
+ * `auto` (the default) uses the SDK when it is installed, unless a `claude` binary was named with
+ * --claude or LIGHTSOUT_CLAUDE_BIN, and the CLI otherwise.
+ */
+export async function pickEngine({ requested, root, opts = {} }) {
+  const want = requested || 'auto';
+  if (!ENGINES.includes(want)) throw Object.assign(new Error(`engine must be one of: ${ENGINES.join(', ')} (got "${want}").`), { exit: EXIT.SETUP });
+  if (want === 'cli') return { name: 'cli', sdk: null };
+  const namedBin = !!(opts.claudeBin || process.env.LIGHTSOUT_CLAUDE_BIN);
+  if (want === 'auto' && namedBin && !opts.sdkModule) return { name: 'cli', sdk: null };
+  const sdk = await loadSdk({ root, override: opts.sdkModule });
+  if (sdk) return { name: 'sdk', sdk };
+  if (want === 'sdk') throw Object.assign(new Error(`The Claude Agent SDK is not installed. Run "npm install ${SDK_PACKAGE}" in this repo (or next to lightsout-harness), or use --engine cli.`), { exit: EXIT.SETUP });
+  return { name: 'cli', sdk: null };
+}
 
 /** Turn a shell command string plus simple flag arguments into one command line. */
 function commandLine(bin, args) {
@@ -178,20 +198,32 @@ export async function run(request, opts = {}) {
   const root = repoRoot(cwd);
   if (!root) throw Object.assign(new Error('This folder is not inside a git repository.'), { exit: EXIT.SETUP });
 
+  const engine = await pickEngine({ requested: opts.engine || loadConfig(root).engine, root, opts });
   const bin = resolveClaude(opts);
-  const version = claudeAvailable(bin);
-  const features = version ? claudeFeatures(bin) : null;
-  if (!version) throw Object.assign(new Error(`Claude Code was not found ("${bin} --version" failed). Install it from https://claude.com/claude-code, sign in, then run again.`), { exit: EXIT.SETUP });
+  let version = null;
+  let features = null;
+  if (engine.name === 'sdk') version = `Claude Agent SDK ${engine.sdk.version}`;
+  else {
+    version = claudeAvailable(bin);
+    features = version ? claudeFeatures(bin) : null;
+    if (!version) throw Object.assign(new Error(`Claude Code was not found ("${bin} --version" failed). Install it from https://claude.com/claude-code, sign in, then run again.`), { exit: EXIT.SETUP });
+  }
 
-  // First run in this repo: set it up.
+  // A blueprint (an app skill pack) from --blueprint or the config's "blueprint" key.
+  const bpName = opts.blueprint || loadConfig(root).blueprint;
+  const bp = bpName ? getBlueprint(bpName) : null;
+
+  // First run in this repo: set it up. A repo set up before blueprints existed gets them now.
   let setupFiles = [];
-  if (!fs.existsSync(configPath(root))) {
-    log('First run in this repo: setting up the harness.');
+  const needsInit = !fs.existsSync(configPath(root)) || (bp && (!fs.existsSync(path.join(root, repoSkillPath(bp))) || !fs.existsSync(path.join(root, REPO_SMOKE))));
+  if (needsInit) {
+    log(fs.existsSync(configPath(root)) ? `Adding the ${bp.name} blueprint to this repo's harness.` : 'First run in this repo: setting up the harness.');
     const s = init({ cwd: root, log: () => {} });
     setupFiles = [...s.created, ...s.modified];
   }
 
   const cfg = loadConfig(root);
+  const blueprint = bp ? { name: bp.name, skillPath: repoSkillPath(bp), opsDir: bp.ops ? bp.ops.dir : null } : null;
   if (opts.minutes) cfg.caps.minutes = Number(opts.minutes);
   if (opts.usd) cfg.caps.usd = Number(opts.usd);
   if (opts.rounds) cfg.caps.rounds = Number(opts.rounds);
@@ -233,14 +265,17 @@ export async function run(request, opts = {}) {
     const startSha = headSha(root);
     fs.writeFileSync(path.join(runDir, 'request.md'), `${redact(request)}\n`);
     log(`lightsout run ${id}`);
-    log(`  branch ${branch} (from ${baseBranchName} @ ${String(baseSha).slice(0, 7)})  caps: ${cfg.caps.minutes} min, $${cfg.caps.usd}, ${cfg.caps.rounds} rounds  ship: ${cfg.ship}`);
+    log(`  branch ${branch} (from ${baseBranchName} @ ${String(baseSha).slice(0, 7)})  caps: ${cfg.caps.minutes} min, $${cfg.caps.usd}, ${cfg.caps.rounds} rounds  ship: ${cfg.ship}  engine: ${engine.name}${bp ? `  blueprint: ${bp.name}` : ''}`);
 
     const env = { ...scrubEnv(process.env, cfg.secrets.passEnv), LIGHTSOUT_RUN: '1', LIGHTSOUT_RUN_ID: id };
     const timeLeft = () => deadline - Date.now();
     const moneyLeft = () => cfg.caps.usd - spent;
     const capHit = () => (timeLeft() <= 5000 ? 'time' : moneyLeft() <= 0.01 ? 'money' : null);
 
-    const call = async (stage, model, prompt, { resume } = {}) => {
+    // The harness subagents, registered in-process when the SDK drives the run.
+    const agents = engine.name === 'sdk' ? harnessAgents(root, cfg) : null;
+
+    const callCli = (model, prompt, resume) => {
       const args = ['-p', '--output-format', 'json', '--model', model, '--permission-mode', permissionMode];
       if (features.permissionPrompts) args.push('--permission-prompts', 'none');
       if (features.settings) args.push('--settings', runSettings);
@@ -250,8 +285,20 @@ export async function run(request, opts = {}) {
         sessionId = crypto.randomUUID();
         args.push('--session-id', sessionId);
       } else sessionId = null;
+      return callClaude({ bin, args, prompt, cwd: root, env, timeoutMs: timeLeft() });
+    };
+
+    const sdkEnv = { ...env, CLAUDE_AGENT_SDK_CLIENT_APP: `lightsout-harness/${VERSION}` };
+    const callAgentSdk = (model, prompt, resume) => {
+      const resuming = !!(resume && sessionId);
+      if (!resuming) sessionId = crypto.randomUUID();
+      const options = buildSdkOptions({ root, cfg, model, permissionMode, settingsFile: runSettings, env: sdkEnv, budgetUsd: moneyLeft(), resume: resuming ? sessionId : null, sessionId, agents });
+      return callSdk({ sdk: engine.sdk, prompt, options, timeoutMs: timeLeft() });
+    };
+
+    const call = async (stage, model, prompt, { resume } = {}) => {
       const t0 = Date.now();
-      const r = await callClaude({ bin, args, prompt, cwd: root, env, timeoutMs: timeLeft() });
+      const r = engine.name === 'sdk' ? await callAgentSdk(model, prompt, resume) : await callCli(model, prompt, resume);
       const cost = Number((r.result && r.result.total_cost_usd) || 0);
       spent += cost;
       if (r.result && r.result.session_id) sessionId = r.result.session_id;
@@ -273,7 +320,7 @@ export async function run(request, opts = {}) {
     const planFile = `${relRun}/plan.md`;
     const checksFile = `${relRun}/proposed-checks.json`;
     const needChecks = !cfg.checks.length;
-    await call('plan', cfg.models.plan, planPrompt({ request, planFile, checksFile, needChecks, cfg }));
+    await call('plan', cfg.models.plan, planPrompt({ request, planFile, checksFile, needChecks, cfg, blueprint }));
     restoreTampered(root, cfg.protect, snap);
 
     if (needChecks) {
@@ -293,6 +340,14 @@ export async function run(request, opts = {}) {
       return finish();
     }
 
+    // A blueprint with an ops server: add the MCP template before the first build round,
+    // and a check that starts it, so the app ships with a way for Claude to run it.
+    if (bp && bp.ops) {
+      const added = addOpsServer(root, bp, cfg);
+      snap.set(configPath(root), fs.readFileSync(configPath(root)));
+      if (added.length) log(`  blueprint ${bp.name}: added ${added.join(', ')}`);
+    }
+
     let green = false;
     let hadFailures = false;
     let feedback = null;
@@ -303,7 +358,7 @@ export async function run(request, opts = {}) {
         exit = EXIT.CAP;
         break;
       }
-      const prompt = round === 1 ? buildPrompt({ request, planFile, cfg }) : fixPrompt({ round, failures: feedback.failures, notes: feedback.notes, cfg });
+      const prompt = round === 1 ? buildPrompt({ request, planFile, cfg, blueprint }) : fixPrompt({ round, failures: feedback.failures, notes: feedback.notes, cfg });
       const r = await call(round === 1 ? 'build' : `fix-${round}`, cfg.models.build, prompt, { resume: round > 1 });
       if (r.killed) {
         outcome = `time cap hit during round ${round}`;
@@ -372,6 +427,8 @@ export async function run(request, opts = {}) {
       minutes: Number(((Date.now() - started) / 60000).toFixed(1)),
       caps: cfg.caps,
       ship: cfg.ship,
+      engine: engine.name,
+      blueprint: bp ? bp.name : null,
       claude: version,
       rounds,
       undo: baseBranchName ? `git checkout ${baseBranchName} && git branch -D ${branch}` : null
@@ -395,6 +452,8 @@ export function renderReport(s) {
     `- **Branch:** ${s.branch} (from ${s.base.branch} @ ${String(s.base.sha).slice(0, 7)})`,
     `- **Spent:** $${s.spentUsd.toFixed(2)} of $${s.caps.usd} · ${s.minutes} of ${s.caps.minutes} min`,
     `- **Ship mode:** ${s.ship}`,
+    `- **Engine:** ${s.engine || 'cli'} (${s.claude || 'unknown'})`,
+    ...(s.blueprint ? [`- **Blueprint:** ${s.blueprint}`] : []),
     '',
     '## Request',
     '',
@@ -412,4 +471,42 @@ export function renderReport(s) {
     ''
   ];
   return lines.join('\n');
+}
+
+/**
+ * Copy the blueprint's ops template into the repo (missing files only), register it in .mcp.json,
+ * and add the MCP smoke check to the config. Commits what changed. Returns what was added.
+ */
+export function addOpsServer(root, bp, cfg) {
+  const added = [];
+  const touched = [];
+  if (!fs.existsSync(path.join(root, bp.ops.dir, 'server.mjs'))) {
+    for (const [rel, bytes] of opsTemplateFiles(bp)) {
+      const abs = path.join(root, rel);
+      if (fs.existsSync(abs)) continue;
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, bytes);
+      touched.push(rel);
+    }
+    if (touched.length) added.push(`MCP ops server in ${bp.ops.dir}/`);
+  }
+  const mcp = mcpJsonFor(root);
+  if (mcp.text) {
+    fs.writeFileSync(path.join(root, '.mcp.json'), mcp.text);
+    touched.push('.mcp.json');
+    added.push('lightsout-ops in .mcp.json');
+  }
+  if (!cfg.checks.some((c) => c.name === SMOKE_CHECK_NAME)) {
+    cfg.checks.push(smokeCheck(bp));
+    const onDisk = readJson(configPath(root), {});
+    onDisk.checks = cfg.checks;
+    writeJson(configPath(root), onDisk);
+    touched.push(path.relative(root, configPath(root)).split(path.sep).join('/'));
+    added.push(`check ${SMOKE_CHECK_NAME}`);
+  }
+  if (touched.length) {
+    git(root, ['add', '--', ...touched]);
+    git(root, ['commit', '-m', `chore: add the ${bp.name} blueprint's MCP ops server and smoke check`, '--no-verify']);
+  }
+  return added;
 }

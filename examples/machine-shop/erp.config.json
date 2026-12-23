@@ -1,0 +1,31 @@
+{
+  "plant": { "name": "Example Machine Shop", "timezone": "America/New_York", "currency": "USD" },
+  "modules": { "purchasing": true, "receiving": true, "production": true, "sales": true, "shipping": true, "labels": true, "invoices": true },
+  "units": {
+    "base": ["ea", "in"],
+    "conversions": [
+      { "from": "ft", "to": "in", "factor": 12 },
+      { "from": "bar", "to": "in", "factor": 144 },
+      { "from": "box", "to": "ea", "factor": 100, "sku": "SCREW-10-32" }
+    ]
+  },
+  "inventory": {
+    "allowNegative": false,
+    "tracking": { "lot": ["AL*", "STL*", "AERO-*"], "serial": [] },
+    "locations": ["RECV", "QA-HOLD", "BAR-RACK", "BIN-A", "WIP", "FG-01", "SHIP"],
+    "costing": "average"
+  },
+  "receiving": { "overReceiptTolerancePct": 0, "inspect": ["AL*", "STL*"] },
+  "production": { "backflush": true, "routing": true, "workCenters": ["SAW", "MILL", "LATHE", "DEBURR", "INSPECT"] },
+  "shipping": { "carriers": ["UPS"] },
+  "labels": { "format": "zpl", "dpi": 203, "size": "4x6", "barcode": "code128", "gs1": false, "printers": ["receiving", "shipping"] },
+  "invoices": { "terms": "NET30", "taxRatePct": 0, "numbering": "INV-{yyyy}-{seq}" },
+  "roles": {
+    "owner": ["*"],
+    "office": ["*.read", "items.*", "purchasing.*", "sales.*", "invoices.*"],
+    "receiver": ["*.read", "receiving.*", "shipping.*", "labels.print"],
+    "quality": ["*.read", "inventory.transfer", "inventory.adjust"],
+    "operator": ["*.read", "production.move", "labels.print"],
+    "ops-agent": ["*.read", "receiving.receive", "production.*", "sales.create", "shipping.ship", "labels.print"]
+  }
+}

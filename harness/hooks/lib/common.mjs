@@ -15,6 +15,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   models: { plan: 'opus', build: 'sonnet', scout: 'haiku', oracle: 'fable', oracleFallback: 'opus' },
   ship: 'pr-automerge',
   permissionMode: 'auto',
+  engine: 'auto',
+  blueprint: null,
   context: { tokenCap: 1500, lessons: 3, commits: 3, files: 5 },
   doneGate: { enabled: true, maxStrikes: 5, checkTimeoutSec: 600 },
   graph: { maxFiles: 5000, budgetMs: 4000, maxFileBytes: 300000 },

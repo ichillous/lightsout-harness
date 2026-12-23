@@ -9,6 +9,7 @@ import { LESSONS_HEADER } from '../harness/hooks/lib/lessons.mjs';
 import { detectAll } from './lib/detect.mjs';
 import { ChangeSet } from './lib/backup.mjs';
 import { mergeSettings, mergeClaudeMd, mergeGitignore } from './lib/merge.mjs';
+import { BLUEPRINTS_DIR, REPO_BLUEPRINTS, REPO_SMOKE, SMOKE_SOURCE, mcpJsonFor } from './lib/blueprints.mjs';
 
 export const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const VERSION = readJson(path.join(PKG_ROOT, 'package.json'), {}).version || '0.0.0';
@@ -80,6 +81,14 @@ export function init({ cwd = process.cwd(), dryRun = false, fable = true, log = 
   // Skills.
   for (const rel of listFiles(path.join(H, 'skills'))) cs.write(`.claude/skills/${rel}`, fs.readFileSync(path.join(H, 'skills', rel)));
 
+  // Blueprints (app skill packs) and the harness's own MCP smoke check, both in the protected folder.
+  if (fs.existsSync(BLUEPRINTS_DIR)) for (const rel of listFiles(BLUEPRINTS_DIR)) cs.write(`${REPO_BLUEPRINTS}/${rel}`, fs.readFileSync(path.join(BLUEPRINTS_DIR, rel)));
+  cs.write(REPO_SMOKE, fs.readFileSync(SMOKE_SOURCE));
+
+  // The app's MCP ops server, registered only when the repo already has one. Merged, never clobbered.
+  const mcp = mcpJsonFor(root);
+  if (mcp.text) cs.write('.mcp.json', mcp.text);
+
   // Settings, CLAUDE.md, .gitignore: merged, never replaced.
   cs.write('.claude/settings.json', JSON.stringify(mergeSettings(settings), null, 2) + '\n');
   const claudeMdPath = path.join(root, 'CLAUDE.md');
@@ -103,7 +112,8 @@ export function init({ cwd = process.cwd(), dryRun = false, fable = true, log = 
     graphFiles = Object.keys(graph.files).length;
   }
 
-  const summary = { root, dryRun, host: config.host, baseBranch: config.baseBranch, checks: config.checks, created: cs.created, modified: cs.modified, backupId: manifest ? manifest.id : null, graphFiles };
+  const mcpStatus = mcp.invalid ? 'invalid' : mcp.text || mcp.already ? 'registered' : 'none';
+  const summary = { root, dryRun, host: config.host, baseBranch: config.baseBranch, checks: config.checks, created: cs.created, modified: cs.modified, backupId: manifest ? manifest.id : null, graphFiles, mcp: mcpStatus };
   printSummary(summary, log);
   return summary;
 }
@@ -117,6 +127,8 @@ function printSummary(s, log) {
   if (s.modified.length) log(`  changed:     ${s.modified.join(', ')}`);
   if (s.backupId) log(`  backup:      .lightsout/backups/${s.backupId}  (undo with: npx lightsout-harness restore ${s.backupId})`);
   if (!s.dryRun) log(`  code graph:  ${s.graphFiles} files indexed`);
+  if (s.mcp === 'registered') log('  ops server:  lightsout-ops is in .mcp.json, so Claude Code can run the app over MCP');
+  if (s.mcp === 'invalid') log('  ops server:  .mcp.json is not valid JSON, so init left it alone. Fix it, then run init again.');
   log('');
   log('Next: open Claude Code in this repo and work as usual, or run the factory:');
   log('  npx lightsout-harness run "describe what to build"');

@@ -7,7 +7,21 @@ const LIMITS = `Hard limits (never break these):
 - Stay on the current lightsout/* branch. Never force-push or push to the base branch.
 - Never ask a person anything. Nobody is watching. Decide, write the decision in the plan, and keep going.`;
 
-export function planPrompt({ request, planFile, checksFile, needChecks, cfg }) {
+function blueprintPlanNote(bp) {
+  if (!bp) return '';
+  return `
+Blueprint "${bp.name}": read ${bp.skillPath} first, then the reference files it lists for the modules you turn on. The request is a plain-words description: turn it into the config file the blueprint describes, and put the blueprint's acceptance tests (the T-... names) for every module that is on into the plan's Acceptance tests.${bp.opsDir ? ` Before the build starts, the harness adds the MCP ops server template to ${bp.opsDir}/ and a check ("mcp-smoke") that starts it and lists its tools. Plan the app's REST API so that server's http adapter can call it.` : ''}
+`;
+}
+
+function blueprintBuildNote(bp) {
+  if (!bp) return '';
+  return `
+Blueprint "${bp.name}": follow ${bp.skillPath} and its reference files.${bp.opsDir ? ` ${bp.opsDir}/ holds the MCP ops server that lets Claude run the app. Keep its tool names, schemas and reason-required writes; point its http adapter at the app's REST API (routes in ${bp.opsDir}/README.md, or change the adapter to match the app). Every write the app does must land in its audit log.` : ''}
+`;
+}
+
+export function planPrompt({ request, planFile, checksFile, needChecks, cfg, blueprint = null }) {
   return `You are the planning stage of the lightsout software factory. No human approves this plan; the build stage starts from it right away.
 
 Request:
@@ -20,12 +34,13 @@ Do this now, without asking questions:
 2. Write the plan to ${planFile} with: Goal, Acceptance tests (written before code, each naming its file), Steps (small, ordered, each with the files it owns), Blast radius (callers from .lightsout/graph.json), Risks.
 3. If the request is vague, write the acceptance criteria yourself from the codebase and the request.
 ${needChecks ? `4. This repo has no checks yet. Write ${checksFile} as a JSON array like [{"name":"test","cmd":"npm test"}] with the exact commands that will prove the work is done (tests first, then lint). The build stage must make these exist and pass.\n` : ''}
+${blueprintPlanNote(blueprint)}
 Do not write production code in this stage. Base branch: ${cfg.baseBranch}. Ship mode after green: ${cfg.ship}.
 
 ${LIMITS}`;
 }
 
-export function buildPrompt({ request, planFile, cfg }) {
+export function buildPrompt({ request, planFile, cfg, blueprint = null }) {
   const checks = cfg.checks.map((c) => `- ${c.name}: ${c.cmd}`).join('\n');
   return `You are the build stage of the lightsout software factory. Run end to end with no human in the loop.
 
@@ -35,7 +50,7 @@ ${request}
 """
 
 The plan is in ${planFile}. Follow it; if it is wrong, fix the plan file first, then build.
-
+${blueprintBuildNote(blueprint)}
 How to work:
 - Use the lightsout-factory skill. Build test first. Use lightsout-builder subagents (Sonnet) for coding tasks, in parallel when they own different files, and lightsout-scout (Haiku) to search and run tests.
 - Commit as you go on the current branch with clear messages.

@@ -108,6 +108,7 @@ After `init`, open Claude Code in the repo as usual. The first time, Claude Code
 | Done gate | `.claude/lightsout/hooks/done-gate.mjs` | When Claude says it's done, runs your checks. If one fails, Claude keeps working. Strike 2 brings in the Opus architect, strike 3 the Fable oracle. After 5 strikes it stops and writes `.lightsout/blockers.md`. |
 | Subagents | `.claude/agents/lightsout-*.md` | `architect` (Opus) plans. `builder` (Sonnet) writes code test-first. `scout` (Haiku) searches and runs tests. `reviewer` (Sonnet) reviews the diff. `lesson-reviewer` (Haiku) verifies lessons. `oracle` (Fable) is only for the hardest calls. |
 | Skills | `.claude/skills/lightsout-*` | `lightsout-factory` (the whole flow), `lightsout-ship` (GitHub and Bitbucket), `lightsout-lessons` (memory). |
+| Blueprints | `.claude/lightsout/blueprints/` | App skill packs (like `erp`) that `run --blueprint` points Claude to, plus the MCP smoke check. |
 | Rules | `CLAUDE.md` | A short managed block between `lightsout:start` and `lightsout:end`. Your own text is never touched. |
 | Config | `.lightsout/config.json` | Checks, caps, models, ship mode. Your test and lint commands are detected for Node, Java (Maven, Gradle), Python, Go, Rust, .NET and Ruby. |
 | Memory | `.lightsout/lessons.md` | Verified lessons: what broke, the fix, the rule, and the evidence. |
@@ -155,7 +156,25 @@ The defaults are 60 minutes, $20 and 6 rounds. Change them in `.lightsout/config
 npx lightsout-harness run "add CSV export to the orders page" --minutes 90 --usd 30 --rounds 8
 ```
 
-The money cap is passed to Claude Code as `--max-budget-usd` on every call, with what's left. The time cap kills the whole process tree, on Windows too. Each run writes `.lightsout/runs/<id>/report.md` with every call, its cost and the check results.
+The money cap is passed to Claude on every call, with what's left (`--max-budget-usd`, or `maxBudgetUsd` in the SDK). The time cap kills the whole process tree, on Windows too. Each run writes `.lightsout/runs/<id>/report.md` with every call, its cost and the check results.
+
+### Engines: Agent SDK or CLI
+
+`run` can talk to Claude two ways. Both use the same models, caps, checks, hooks and exit codes.
+
+| Engine | How | When |
+| --- | --- | --- |
+| `sdk` | Drives Claude in-process with the [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk). The six harness subagents are registered in code, and the guard also runs as an in-process hook. | Default when the SDK is installed. |
+| `cli` | Spawns `claude -p` for each step. | Default otherwise, or when you name a binary with `--claude`. |
+
+The SDK is optional, so `npx lightsout-harness` still installs nothing extra. To use it:
+
+```bash
+npm install @anthropic-ai/claude-agent-sdk   # in your repo
+npx lightsout-harness run "..." --engine sdk # or set "engine": "sdk" in .lightsout/config.json
+```
+
+`--engine cli` (or `"engine": "cli"`) forces the CLI. With `--engine sdk` and no SDK installed, the run stops with exit code `3` and says what to install.
 
 ### It can't cheat to get green
 
@@ -176,6 +195,60 @@ Set `"ship"` in the config, or pass `--ship`:
 
 **GitHub:** uses the `gh` CLI if it's signed in, or `GH_TOKEN` / `GITHUB_TOKEN`.
 **Bitbucket Cloud and Server/Data Center:** set `BITBUCKET_TOKEN` (and `BITBUCKET_USER` for a Cloud app password). The harness never prints them.
+
+---
+
+## Blueprints
+
+A blueprint is a skill pack Claude reads before it builds a kind of app, so it doesn't start from zero. The first one is **`erp`**: a small-plant ERP.
+
+```bash
+npx lightsout-harness blueprint list
+npx lightsout-harness blueprint show erp
+npx lightsout-harness run --blueprint erp "20-person machine shop. We buy aluminum bar, machine brackets, ship UPS, print 4x6 Zebra labels."
+```
+
+Or set `"blueprint": "erp"` in `.lightsout/config.json`.
+
+What the `erp` pack holds (about 17 KB): items and units, BOMs, suppliers and purchase orders, receiving, inventory by location with lots and serials, work orders and routing steps, sales orders, pick/pack/ship, labels (ZPL and PDF, Code 128, GS1-128, QR), invoices, and an audit log on every write. Each module lists its fields, its state machine, the rules that must always hold (on-hand never below zero, received never more than ordered plus tolerance), and the tests Claude must write first. A short guide turns the owner's plain words into `erp.config.json` (modules, units, label formats, roles).
+
+With `--blueprint`:
+
+1. `init` puts the pack in `.claude/lightsout/blueprints/` (protected: a run can't edit it).
+2. The plan and build prompts tell Claude to read it first.
+3. Before the first build round, the harness copies the MCP ops server into `ops/mcp/` (only if it isn't there) and adds a check, `mcp-smoke`, that starts the server and lists its tools. The work isn't green until that passes too.
+
+## Try the demo
+
+See the whole idea in one command: a 20-person machine shop, described in one paragraph, with a finished ERP that Claude runs over MCP. No Claude account needed.
+
+```bash
+npx lightsout-harness demo machine-shop            # copy it to a new folder and run a day in the plant
+npx lightsout-harness demo machine-shop --serve    # same, then keep the dashboard open
+npx lightsout-harness demo machine-shop --build    # Claude builds the ERP from the paragraph (uses your plan)
+```
+
+The day runs only through the MCP tools: what's late, receive a purchase order (new bar goes to QA hold), print lot labels, take a customer order, make the parts step by step, ship three orders UPS with labels, and read the audit log. Each step prints one plain line. The reference app is in [`examples/machine-shop/`](examples/machine-shop/).
+
+## Claude runs it (MCP)
+
+The ERP ships with its own MCP server, so after Claude builds it, Claude can also run it: "receive PO 1042", "print labels for order 88", "what's late this week?".
+
+| Tool | Does |
+| --- | --- |
+| `list_items`, `get_stock` | Find parts; on-hand by location and lot. |
+| `receive_po` | Receive a purchase order into stock. |
+| `create_work_order`, `move_work_order` | Plan production; move it planned -> released -> in progress -> done. |
+| `create_sales_order`, `ship_order` | Take an order; pick, pack and ship it. |
+| `print_labels` | ZPL or PDF labels for items, lots, locations, work orders and shipments. |
+| `whats_late` | Late or due-soon purchase, work and sales orders. |
+| `search_audit` | Who changed what, when and why. |
+
+- **Every write needs a `reason`**, and it lands in the app's audit log with the change. Reads never write.
+- Bad input comes back as a tool error Claude can fix and retry. The server never crashes on it.
+- No dependencies. MCP protocol 2025-06-18 over stdio. It calls the app's REST API at `OPS_API_URL` (default `http://localhost:3000/api`), with `OPS_API_TOKEN` if set. The token is never logged or returned.
+- `init` adds it to `.mcp.json` as `lightsout-ops` when the repo has `ops/mcp/server.mjs`. Your other servers are kept, and `restore` puts the file back.
+- Try it with no app: `OPS_ADAPTER=memory node ops/mcp/server.mjs` runs a demo machine shop in memory.
 
 ---
 
@@ -240,6 +313,8 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
   "models": { "plan": "opus", "build": "sonnet", "scout": "haiku", "oracle": "fable" },
   "ship": "pr-automerge",
   "permissionMode": "auto",
+  "engine": "auto",
+  "blueprint": null,
   "context": { "tokenCap": 1500, "lessons": 3, "commits": 3, "files": 5 },
   "doneGate": { "enabled": true, "maxStrikes": 5, "checkTimeoutSec": 600 }
 }
@@ -254,7 +329,9 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 | --- | --- |
 | `setup [--full] [--dry-run] [--no-sign-in] [--no-init]` | Get this computer ready: install what's missing, sign in, add the setup to this repo. |
 | `init [--dry-run] [--no-fable]` | Add or update the setup. |
-| `run "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--allow-dirty] [--no-branch]` | Run the factory. |
+| `run "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--engine sdk\|cli] [--blueprint name] [--allow-dirty] [--no-branch]` | Run the factory. |
+| `blueprint list` / `blueprint show <name>` | See the app blueprints. |
+| `demo machine-shop [--serve] [--dir folder]` / `demo machine-shop --build` | Run the machine-shop demo, or have Claude build it. |
 | `restore [<id>] [--list]` | Undo init. |
 | `restore --run <id> [--delete-branch]` | Undo a run. |
 | `doctor` | Check Node, git, Claude Code, sign-ins, config, hooks, graph, and the optional extras. |
@@ -272,7 +349,7 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 ## Develop
 
 ```bash
-npm test        # node:test, no dependencies; a fake `claude` drives the factory loop
+npm test        # node:test, no dependencies; a fake `claude` and a fake Agent SDK drive the factory loop
 npm run lint    # also syntax-checks install.sh (bash) and install.ps1 (PowerShell, on Windows)
 LIGHTSOUT_LOCAL=$PWD bash install.sh --dry-run   # try the installer against this checkout
 ```

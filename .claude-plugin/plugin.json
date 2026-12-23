@@ -3,12 +3,25 @@
   "displayName": "Lights-out Harness",
   "version": "0.2.0",
   "description": "A lights-out software factory for Claude Code: 4D context (code graph, lessons, git history), a done gate, secret guards and model-split subagents, with no human approval steps.",
-  "author": { "name": "Isiah Chillous", "url": "https://github.com/ichillous" },
+  "author": {
+    "name": "Isiah Chillous",
+    "url": "https://github.com/ichillous"
+  },
   "homepage": "https://github.com/ichillous/lightsout-harness",
   "repository": "https://github.com/ichillous/lightsout-harness",
   "license": "MIT",
-  "keywords": ["dark-factory", "lights-out", "autonomous", "hooks", "code-graph", "lessons"],
-  "skills": ["./harness/skills/"],
+  "keywords": [
+    "dark-factory",
+    "lights-out",
+    "autonomous",
+    "hooks",
+    "code-graph",
+    "lessons"
+  ],
+  "skills": [
+    "./harness/skills/",
+    "./harness/blueprints/"
+  ],
   "agents": [
     "./harness/agents/lightsout-architect.md",
     "./harness/agents/lightsout-builder.md",
