@@ -81,6 +81,9 @@ export function init({ cwd = process.cwd(), dryRun = false, fable = true, log = 
   // Skills.
   for (const rel of listFiles(path.join(H, 'skills'))) cs.write(`.claude/skills/${rel}`, fs.readFileSync(path.join(H, 'skills', rel)));
 
+  // Saved queries for Neo4j Browser (the same views as the dashboard).
+  for (const rel of listFiles(path.join(H, 'neo4j'))) cs.write(`.claude/lightsout/neo4j/${rel}`, fs.readFileSync(path.join(H, 'neo4j', rel)));
+
   // Blueprints (app skill packs) and the harness's own MCP smoke check, both in the protected folder.
   if (fs.existsSync(BLUEPRINTS_DIR)) for (const rel of listFiles(BLUEPRINTS_DIR)) cs.write(`${REPO_BLUEPRINTS}/${rel}`, fs.readFileSync(path.join(BLUEPRINTS_DIR, rel)));
   cs.write(REPO_SMOKE, fs.readFileSync(SMOKE_SOURCE));
@@ -113,7 +116,7 @@ export function init({ cwd = process.cwd(), dryRun = false, fable = true, log = 
   }
 
   const mcpStatus = mcp.invalid ? 'invalid' : mcp.text || mcp.already ? 'registered' : 'none';
-  const summary = { root, dryRun, host: config.host, baseBranch: config.baseBranch, checks: config.checks, created: cs.created, modified: cs.modified, backupId: manifest ? manifest.id : null, graphFiles, mcp: mcpStatus };
+  const summary = { neo4j: fs.existsSync(path.join(root, '.lightsout', 'secrets', 'neo4j.json')), root, dryRun, host: config.host, baseBranch: config.baseBranch, checks: config.checks, created: cs.created, modified: cs.modified, backupId: manifest ? manifest.id : null, graphFiles, mcp: mcpStatus };
   printSummary(summary, log);
   return summary;
 }
@@ -126,7 +129,7 @@ function printSummary(s, log) {
   log(`  files:       ${s.created.length} added, ${s.modified.length} changed`);
   if (s.modified.length) log(`  changed:     ${s.modified.join(', ')}`);
   if (s.backupId) log(`  backup:      .lightsout/backups/${s.backupId}  (undo with: npx lightsout-harness restore ${s.backupId})`);
-  if (!s.dryRun) log(`  code graph:  ${s.graphFiles} files indexed`);
+  if (!s.dryRun) log(`  code graph:  ${s.graphFiles} files indexed${s.neo4j ? ', Neo4j is set up for this repo' : ' (for Neo4j and the live dashboard: npx lightsout-harness graph up)'}`);
   if (s.mcp === 'registered') log('  ops server:  lightsout-ops is in .mcp.json, so Claude Code can run the app over MCP');
   if (s.mcp === 'invalid') log('  ops server:  .mcp.json is not valid JSON, so init left it alone. Fix it, then run init again.');
   log('');

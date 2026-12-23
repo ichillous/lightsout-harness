@@ -232,6 +232,14 @@ test('run: green on the first build, ships, works on a lightsout branch, plans w
     assert.ok(calls.every((c) => c.env.LIGHTSOUT_RUN === '1'));
     assert.ok(exists(dir, `.lightsout/runs/${s.id}/report.md`));
     assert.match(gitOut(dir, 'log', '--format=%s'), /set up lightsout-harness/);
+    // The dashboard line, live progress, a graph sync at the end of the round and the activity log.
+    assert.match(read(dir, `.lightsout/runs/${s.id}/report.md`), /\*\*Dashboard:\*\* run `npx lightsout-harness dashboard`/);
+    const progress = JSON.parse(read(dir, `.lightsout/runs/${s.id}/progress.json`));
+    assert.equal(progress.status, 'done');
+    assert.equal(progress.exit, 0);
+    assert.equal(progress.rounds.length, 3);
+    assert.match(read(dir, '.lightsout/state/graph-sync.json'), /"reason": "round 1"/);
+    assert.match(read(dir, '.lightsout/state/activity.jsonl'), /"stage":"end"/);
   } finally {
     cleanup(dir);
   }

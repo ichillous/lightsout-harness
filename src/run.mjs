@@ -16,6 +16,14 @@ import { init, VERSION } from './init.mjs';
 import { mergeSettings } from './lib/merge.mjs';
 import { loadSdk, buildSdkOptions, callSdk, harnessAgents, SDK_PACKAGE } from './lib/sdk-engine.mjs';
 import { getBlueprint, repoSkillPath, smokeCheck, opsTemplateFiles, mcpJsonFor, REPO_SMOKE, SMOKE_CHECK_NAME } from './lib/blueprints.mjs';
+import { syncAll, logActivity } from '../harness/hooks/lib/graph-sync.mjs';
+import { ensureDashboard } from './dashboard.mjs';
+
+/** Start the dashboard with the run unless turned off (config dashboard.autoStart, LIGHTSOUT_DASHBOARD=0, or under node:test). */
+function wantDashboard(cfg, opts) {
+  if (opts.dashboard === false || process.env.LIGHTSOUT_DASHBOARD === '0' || process.env.NODE_TEST_CONTEXT) return false;
+  return !(cfg.dashboard && cfg.dashboard.autoStart === false);
+}
 
 export const EXIT = { GREEN: 0, RED: 1, CAP: 2, SETUP: 3 };
 export const ENGINES = ['auto', 'sdk', 'cli'];
@@ -252,12 +260,44 @@ export async function run(request, opts = {}) {
   const baseBranchName = currentBranch(root);
   const baseSha = headSha(root);
   let branch = baseBranchName;
+  let dashboardUrl = null;
+  const startedAt = new Date().toISOString();
+  // Live progress for the dashboard: rewritten after every Claude call and every round of checks.
+  const writeProgress = (status = 'running') => {
+    try {
+      writeJson(path.join(runDir, 'progress.json'), {
+        id,
+        status,
+        request: redact(request),
+        branch,
+        caps: cfg.caps,
+        spentUsd: Number(spent.toFixed(4)),
+        minutes: Number(((Date.now() - started) / 60000).toFixed(1)),
+        rounds,
+        engine: engine.name,
+        blueprint: bp ? bp.name : null,
+        outcome,
+        exit: status === 'running' ? null : exit,
+        dashboard: dashboardUrl,
+        startedAt,
+        updatedAt: new Date().toISOString()
+      });
+    } catch {
+      // progress is for the dashboard only
+    }
+  };
 
   try {
     if (!opts.noBranch) {
       branch = `lightsout/${id}`;
       if (git(root, ['checkout', '-b', branch]) === null) throw Object.assign(new Error(`Could not create branch ${branch}.`), { exit: EXIT.SETUP });
     }
+    if (wantDashboard(cfg, opts)) {
+      dashboardUrl = await ensureDashboard(root);
+      if (dashboardUrl) log(`  dashboard ${dashboardUrl}  (live: map, hot spots, tests, this run)`);
+    }
+    writeProgress();
+    logActivity(root, { kind: 'run', stage: 'start', text: `run ${id} started: ${redact(request).slice(0, 120)}` });
     if (setupFiles.length) {
       git(root, ['add', '--', ...setupFiles]);
       git(root, ['commit', '-m', 'chore: set up lightsout-harness', '--no-verify']);
@@ -304,6 +344,7 @@ export async function run(request, opts = {}) {
       if (r.result && r.result.session_id) sessionId = r.result.session_id;
       const rec = { stage, model, ok: r.ok && !(r.result && r.result.is_error), killed: r.killed, exitCode: r.code, costUsd: cost, seconds: Math.round((Date.now() - t0) / 1000) };
       rounds.push(rec);
+      writeProgress();
       fs.writeFileSync(path.join(runDir, `${String(rounds.length).padStart(2, '0')}-${stage}.txt`), redact(`${(r.result && r.result.result) || ''}\n\n--- stderr ---\n${r.stderr || ''}`));
       log(`  ${stage.padEnd(8)} ${model.padEnd(7)} ${rec.ok ? 'done' : r.killed ? 'stopped (time cap)' : `exit ${r.code}`}  $${cost.toFixed(2)} (total $${spent.toFixed(2)})  ${rec.seconds}s`);
       return r;
@@ -377,6 +418,11 @@ export async function run(request, opts = {}) {
       const { ok, results } = await runChecks(cfg.checks, { cwd: root, timeoutSec: cfg.doneGate.checkTimeoutSec });
       rounds[rounds.length - 1].checks = results.map((x) => ({ name: x.name, ok: x.ok, skipped: !!x.skipped }));
       log(`  checks   ${results.map((x) => `${x.name} ${x.skipped ? 'skipped' : x.ok ? 'pass' : 'FAIL'}`).join(', ')}`);
+      // Keep the code graph (and Neo4j, when it's up) in step with what this round built.
+      const gs = await syncAll(root, cfg, { budgetMs: 30000, reason: `round ${round}` });
+      log(`  graph    ${gs.changed} changed file(s) synced${gs.backend === 'neo4j' ? ' to Neo4j' : ''}${gs.partial ? ' (more next round)' : ''}`);
+      logActivity(root, { kind: 'run', stage: `round ${round}`, text: `checks ${results.map((x) => `${x.name} ${x.skipped ? 'skipped' : x.ok ? 'pass' : 'fail'}`).join(', ')}` });
+      writeProgress();
       if (ok && !notes.length) {
         green = true;
         break;
@@ -430,11 +476,14 @@ export async function run(request, opts = {}) {
       engine: engine.name,
       blueprint: bp ? bp.name : null,
       claude: version,
+      dashboard: dashboardUrl,
       rounds,
       undo: baseBranchName ? `git checkout ${baseBranchName} && git branch -D ${branch}` : null
     };
     writeJson(path.join(runDir, 'summary.json'), summary);
     fs.writeFileSync(path.join(runDir, 'report.md'), renderReport(summary));
+    writeProgress('done');
+    logActivity(root, { kind: 'run', stage: 'end', text: `run ${id}: ${outcome}` });
     log('');
     log(`Result: ${outcome}`);
     log(`  spent $${summary.spentUsd.toFixed(2)} in ${summary.minutes} min over ${rounds.length} Claude call(s)`);
@@ -454,6 +503,7 @@ export function renderReport(s) {
     `- **Ship mode:** ${s.ship}`,
     `- **Engine:** ${s.engine || 'cli'} (${s.claude || 'unknown'})`,
     ...(s.blueprint ? [`- **Blueprint:** ${s.blueprint}`] : []),
+    `- **Dashboard:** ${s.dashboard ? `${s.dashboard} (live code graph, hot spots, tests and this run)` : 'run `npx lightsout-harness dashboard` to see the code graph, hot spots, tests and this run'}`,
     '',
     '## Request',
     '',
