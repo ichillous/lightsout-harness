@@ -8,6 +8,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { repoRoot } from '../harness/hooks/lib/git.mjs';
 import { init } from './init.mjs';
+import { planNeo4jInstall, dockerState, javaMajor, findNeo4jBin, graphUp } from './lib/neo4j-setup.mjs';
+import { syncAll } from '../harness/hooks/lib/graph-sync.mjs';
+import { loadConfig } from '../harness/hooks/lib/common.mjs';
 
 export const PROFILES = ['core', 'full'];
 
@@ -40,11 +43,12 @@ export const TOOLS = [
   {
     id: 'neo4j',
     name: 'Neo4j',
-    why: 'is a graph database for seeing and exploring the code graph',
-    profile: 'full',
+    why: 'is the graph database that holds the code graph for big codebases and feeds the dashboard',
+    profile: 'core',
+    optional: true,
     bins: ['neo4j'],
-    pkg: { brew: 'neo4j', winget: 'Neo4j.Neo4jDesktop' },
-    url: 'https://neo4j.com/download/',
+    plan: 'neo4j',
+    url: 'https://neo4j.com/docs/operations-manual/current/installation/',
     linuxUrl: 'https://neo4j.com/docs/operations-manual/current/installation/linux/'
   }
 ];
@@ -141,14 +145,20 @@ function pmCommand(pm, id, sudo, firstApt) {
  * - present: { [id]: true } for tools already installed
  * - sudo: '' when root, 'sudo ' otherwise; sudoOk: false when sudo would need a password and nobody can type it
  */
-export function planSetup({ os: kind, pm, profile = 'core', present = {}, sudo = 'sudo ', sudoOk = true }) {
+export function planSetup({ os: kind, pm, profile = 'core', present = {}, sudo = 'sudo ', sudoOk = true, docker = null, java = null }) {
   const shell = kind === 'windows' ? 'powershell' : 'posix';
   const wanted = TOOLS.filter((t) => profile === 'full' || t.profile === 'core');
   const steps = [];
   let firstApt = true;
   const willHave = new Set(Object.keys(present).filter((k) => present[k]));
   for (const t of wanted) {
-    const base = { id: t.id, name: t.name, why: t.why, optional: t.profile !== 'core' };
+    const base = { id: t.id, name: t.name, why: t.why, optional: !!t.optional || t.profile !== 'core' };
+    if (t.plan === 'neo4j') {
+      const n = planNeo4jInstall({ os: kind, pm, docker, java, present: !!present[t.id], sudo, sudoOk });
+      steps.push({ ...base, ...n });
+      if (n.action !== 'manual') willHave.add(t.id);
+      continue;
+    }
     if (present[t.id]) {
       steps.push({ ...base, action: 'present' });
       continue;
@@ -177,22 +187,28 @@ export function planSetup({ os: kind, pm, profile = 'core', present = {}, sudo =
   return steps;
 }
 
-/** What's already installed. Neo4j Desktop on Windows is an app, not a command, so look for its folder too. */
+/** What's already installed. For Neo4j that means a server this harness can start (not only Neo4j Desktop). */
 export function detectPresent({ os: kind = osKind(), env = process.env, has = (b) => onPath(b, { env }) } = {}) {
   const present = {};
   for (const t of TOOLS) present[t.id] = t.bins.some((b) => has(b));
-  if (!present.neo4j && kind === 'windows') {
+  if (!present.neo4j) present.neo4j = !!findNeo4jBin({ env, platform: kind === 'windows' ? 'win32' : kind === 'mac' ? 'darwin' : 'linux', onPath: has });
+  return present;
+}
+
+/** Neo4j Desktop is an app, not a server the harness can start; doctor mentions it when it's there. */
+export function detectNeo4jDesktop({ os: kind = osKind(), env = process.env } = {}) {
+  if (kind === 'windows') {
     const roots = [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles].filter(Boolean);
-    present.neo4j = roots.some((r) => {
+    return roots.some((r) => {
       try {
-        return fs.readdirSync(r).some((e) => /neo4j/i.test(e));
+        return fs.readdirSync(r).some((e) => /neo4j desktop/i.test(e));
       } catch {
         return false;
       }
     });
   }
-  if (!present.neo4j && kind === 'mac') present.neo4j = fs.existsSync('/Applications/Neo4j Desktop.app') || fs.existsSync('/Applications/Neo4j Desktop 2.app');
-  return present;
+  if (kind === 'mac') return fs.existsSync('/Applications/Neo4j Desktop.app') || fs.existsSync('/Applications/Neo4j Desktop 2.app');
+  return false;
 }
 
 export const PATH_BLOCK_START = '# >>> lightsout-harness >>>';
@@ -302,10 +318,11 @@ export function signIns({ interactive, dryRun, log, env = process.env }) {
 }
 
 /**
- * Runs the setup. Options: profile 'core'|'full', dryRun, signIn (default true), initRepo (default true).
+ * Runs the setup. Options: profile 'core'|'full', dryRun, signIn (default true), initRepo (default true),
+ * graph (default true: start this repo's Neo4j and fill it after init).
  * Returns { ok, steps, signins }. ok is false only when a core tool is still missing.
  */
-export function setup({ cwd = process.cwd(), profile = 'core', dryRun = false, signIn = true, initRepo = true, log = console.log, env = process.env } = {}) {
+export async function setup({ cwd = process.cwd(), profile = 'core', dryRun = false, signIn = true, initRepo = true, graph = true, log = console.log, env = process.env } = {}) {
   if (!PROFILES.includes(profile)) throw new Error(`--profile must be one of: ${PROFILES.join(', ')}`);
   const kind = osKind();
   refreshPath({ os: kind, env });
@@ -314,14 +331,16 @@ export function setup({ cwd = process.cwd(), profile = 'core', dryRun = false, s
   const interactive = !!(process.stdin.isTTY && process.stdout.isTTY);
 
   log(`lightsout-harness setup · ${OS_NAMES[kind]} (${process.arch}) · ${pm ? `using ${PM_NAMES[pm]}` : 'no package manager found'}${dryRun ? ' · dry run, nothing is installed' : ''}`);
-  log(profile === 'full' ? 'Installing: the basics plus Graphify and Neo4j.' : 'Installing: the basics. Add --full for Graphify and Neo4j too.');
+  log(profile === 'full' ? 'Installing: the basics, Neo4j for the code graph, plus Graphify.' : 'Installing: the basics and Neo4j for the code graph. Add --full for Graphify too.');
   if (!dryRun) log('These are free tools. Each comes with its own license, which you accept by installing it.');
 
   const [major, minor] = process.versions.node.split('.').map(Number);
   const nodeOk = major > 18 || (major === 18 && minor >= 17);
   log(`\n${nodeOk ? 'ok  ' : 'FIX '} Node.js ${process.versions.node}${nodeOk ? '' : ' is too old. Run the one-line installer from the README again.'}`);
 
-  const steps = planSetup({ os: kind, pm, profile, present: detectPresent({ os: kind, env }), sudo, sudoOk });
+  const docker = dockerState();
+  const java = kind === 'windows' ? javaMajor() : null;
+  const steps = planSetup({ os: kind, pm, profile, present: detectPresent({ os: kind, env }), sudo, sudoOk, docker, java });
   steps.forEach((s, i) => {
     const n = `[${i + 1}/${steps.length}] ${s.name}`;
     if (s.action === 'present') {
@@ -355,6 +374,20 @@ export function setup({ cwd = process.cwd(), profile = 'core', dryRun = false, s
     initDone = !dryRun;
   }
 
+  // The code graph in Neo4j: start this repo's database and fill it. If Neo4j can't run here,
+  // the harness keeps working on graph.json and says so in one line.
+  const neoStep = steps.find((s) => s.id === 'neo4j');
+  if (initDone && graph && neoStep && neoStep.done) {
+    log('\nCode graph (Neo4j)');
+    const up = await graphUp(root, { cfg: loadConfig(root), log: (m) => log(`  ${m}`) });
+    if (up.ok) {
+      const st = await syncAll(root, loadConfig(root), { client: up.client, reason: 'setup' });
+      log(`  Code graph: ${st.files} files in Neo4j${st.partial ? ' so far (the rest syncs in the background as you work)' : ''}. See it with: npx lightsout-harness dashboard`);
+    }
+    neoStep.running = up.ok;
+    if (!up.ok) neoStep.note = up.line;
+  }
+
   log('\nSummary');
   log(`${nodeOk ? 'ok  ' : 'FIX '} Node.js`);
   for (const s of steps) {
@@ -370,9 +403,8 @@ export function setup({ cwd = process.cwd(), profile = 'core', dryRun = false, s
   else log('  1. Open the folder of your project (a git repo) and run: npx lightsout-harness init');
   log('  2. Tell it what to build: npx lightsout-harness run "describe what you want"');
   if (!dryRun && steps.some((s) => s.action === 'install')) log('  Open a new terminal window first, so it sees the new tools.');
-  if (profile === 'full' && steps.some((s) => s.id === 'neo4j' && s.done)) {
-    log(kind === 'windows' ? '  Neo4j: open "Neo4j Desktop" from the Start menu to create a database.' : '  Neo4j: start it with "neo4j console", then open http://localhost:7474 in your browser.');
-  }
+  if (steps.some((s) => s.id === 'neo4j' && s.done && !s.running)) log('  Neo4j: start this repo\'s code graph with: npx lightsout-harness graph up');
+  log('  See the live dashboard any time: npx lightsout-harness dashboard');
 
   const coreMissing = !nodeOk || steps.some((s) => !s.optional && !s.done);
   return { ok: dryRun ? true : !coreMissing, steps, signins };
