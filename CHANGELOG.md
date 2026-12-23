@@ -2,6 +2,9 @@
 
 ## 0.2.0 (unreleased)
 
+- Blueprints: skill packs Claude reads before it builds. The first, `erp`, covers items and units, BOMs, purchasing, receiving, inventory with lots and serials, work orders and routing, sales, pick/pack/ship, labels (ZPL/PDF), invoices and the audit log, each with its state machine, rules and acceptance tests, plus a plain-words-to-config guide. `blueprint list`, `blueprint show <name>`, `run --blueprint <name>` and the `blueprint` config key. `init` copies blueprints into `.claude/lightsout/blueprints/`.
+- MCP ops-server template (`harness/templates/mcp-ops/`): a zero-dependency stdio MCP server (protocol 2025-06-18) with 10 ERP tools, JSON Schema checks at call time, a required `reason` on every write, audit entries, tool errors instead of crashes, and redaction of secrets. Adapters: HTTP (the app's REST API) and in-memory (tests, demos). A run with a blueprint copies it to `ops/mcp/` and adds an `mcp-smoke` check; `init` registers it in `.mcp.json` when present (merged, backed up, undone by `restore`).
+
 - `run --engine sdk|cli` and the `engine` config key. The new `sdk` engine drives Claude through the Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`, an optional peer dependency loaded only when present): same model split, caps, checks, hooks, secret-deny rules, env scrubbing, tamper restore, skip detection, branch, report and exit codes. The harness subagents are registered in code and the guard also runs as an in-process hook. Default: `sdk` when installed, else `cli`.
 - `doctor` shows whether the Agent SDK is installed.
 - One-line installers for a fresh computer: `install.sh` (macOS, Linux) and `install.ps1` (Windows). They get Node.js and Git first, so `npx` works, then hand over to `setup`.

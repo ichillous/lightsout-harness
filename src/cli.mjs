@@ -1,10 +1,12 @@
 // Command line for lightsout-harness. No dependencies: a tiny argument parser.
+import fs from 'node:fs';
 import path from 'node:path';
 import { init, VERSION } from './init.mjs';
 import { run, EXIT, ENGINES } from './run.mjs';
 import { restore } from './restore.mjs';
 import { doctor } from './doctor.mjs';
 import { setup } from './setup.mjs';
+import { listBlueprints, getBlueprint, repoSkillPath } from './lib/blueprints.mjs';
 import { loadConfig, writeJson } from '../harness/hooks/lib/common.mjs';
 import { repoRoot } from '../harness/hooks/lib/git.mjs';
 import { buildGraph, graphPath } from '../harness/hooks/lib/graph.mjs';
@@ -40,6 +42,12 @@ Usage:
         --engine <name>   sdk | cli. sdk drives the Claude Agent SDK in-process;
                           cli spawns "claude -p". Default: sdk when the SDK is
                           installed, else cli.
+        --blueprint <name>  build from an app blueprint, for example erp:
+                          Claude reads its skill pack first, and the app gets an
+                          MCP ops server so Claude can run it afterwards.
+
+  npx lightsout-harness blueprint list        Show the app blueprints.
+  npx lightsout-harness blueprint show <name> Show what a blueprint holds.
 
   npx lightsout-harness restore [<backup-id>] [--list]
       Undo init: put changed files back and remove the files it added.
@@ -55,7 +63,7 @@ Usage:
 Exit codes for run: 0 green, 1 checks still failing, 2 a cap was hit, 3 setup problem.
 `;
 
-const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine']);
+const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine', 'blueprint']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -119,10 +127,14 @@ export async function main(argv = process.argv.slice(2)) {
           noBranch: !!flags['no-branch'],
           permissionMode: flags['permission-mode'],
           engine: flags.engine,
+          blueprint: flags.blueprint,
           claudeBin: flags.claude
         });
         return s.exit;
       }
+      case 'blueprint':
+      case 'blueprints':
+        return blueprintCommand(args);
       case 'restore':
         restore({ id: args[0], list: !!flags.list, runId: flags.run, deleteBranch: !!flags['delete-branch'] });
         return 0;
@@ -161,4 +173,29 @@ export async function main(argv = process.argv.slice(2)) {
     console.error(`lightsout-harness: ${err.message}`);
     return err.exit ?? EXIT.SETUP;
   }
+}
+
+function blueprintCommand(args) {
+  const [sub = 'list', name] = args;
+  if (sub === 'list') {
+    const all = listBlueprints();
+    if (!all.length) console.log('No blueprints in this version.');
+    for (const b of all) console.log(`${b.name.padEnd(10)} ${b.title}${b.ops ? `  (MCP ops server: ${b.ops.tools.length} tools)` : ''}`);
+    if (all.length) console.log('\nUse one: npx lightsout-harness run --blueprint <name> "describe the plant or app"');
+    return 0;
+  }
+  if (sub === 'show') {
+    if (!name) throw new Error('Usage: lightsout-harness blueprint show <name>');
+    const b = getBlueprint(name);
+    console.log(`${b.name}: ${b.title}`);
+    console.log(b.description);
+    console.log('');
+    console.log(`In a repo after init: ${repoSkillPath(b)}`);
+    console.log(`Files (${(b.bytes / 1024).toFixed(1)} KB): ${b.files.join(', ')}`);
+    if (b.ops) console.log(`MCP ops server: copied to ${b.ops.dir}/ on the first build. Tools: ${b.ops.tools.join(', ')}`);
+    console.log('');
+    console.log(fs.readFileSync(b.skillFile, 'utf8'));
+    return 0;
+  }
+  throw new Error('Usage: lightsout-harness blueprint list | blueprint show <name>');
 }

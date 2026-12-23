@@ -108,6 +108,7 @@ After `init`, open Claude Code in the repo as usual. The first time, Claude Code
 | Done gate | `.claude/lightsout/hooks/done-gate.mjs` | When Claude says it's done, runs your checks. If one fails, Claude keeps working. Strike 2 brings in the Opus architect, strike 3 the Fable oracle. After 5 strikes it stops and writes `.lightsout/blockers.md`. |
 | Subagents | `.claude/agents/lightsout-*.md` | `architect` (Opus) plans. `builder` (Sonnet) writes code test-first. `scout` (Haiku) searches and runs tests. `reviewer` (Sonnet) reviews the diff. `lesson-reviewer` (Haiku) verifies lessons. `oracle` (Fable) is only for the hardest calls. |
 | Skills | `.claude/skills/lightsout-*` | `lightsout-factory` (the whole flow), `lightsout-ship` (GitHub and Bitbucket), `lightsout-lessons` (memory). |
+| Blueprints | `.claude/lightsout/blueprints/` | App skill packs (like `erp`) that `run --blueprint` points Claude to, plus the MCP smoke check. |
 | Rules | `CLAUDE.md` | A short managed block between `lightsout:start` and `lightsout:end`. Your own text is never touched. |
 | Config | `.lightsout/config.json` | Checks, caps, models, ship mode. Your test and lint commands are detected for Node, Java (Maven, Gradle), Python, Go, Rust, .NET and Ruby. |
 | Memory | `.lightsout/lessons.md` | Verified lessons: what broke, the fix, the rule, and the evidence. |
@@ -197,6 +198,48 @@ Set `"ship"` in the config, or pass `--ship`:
 
 ---
 
+## Blueprints
+
+A blueprint is a skill pack Claude reads before it builds a kind of app, so it doesn't start from zero. The first one is **`erp`**: a small-plant ERP.
+
+```bash
+npx lightsout-harness blueprint list
+npx lightsout-harness blueprint show erp
+npx lightsout-harness run --blueprint erp "20-person machine shop. We buy aluminum bar, machine brackets, ship UPS, print 4x6 Zebra labels."
+```
+
+Or set `"blueprint": "erp"` in `.lightsout/config.json`.
+
+What the `erp` pack holds (about 17 KB): items and units, BOMs, suppliers and purchase orders, receiving, inventory by location with lots and serials, work orders and routing steps, sales orders, pick/pack/ship, labels (ZPL and PDF, Code 128, GS1-128, QR), invoices, and an audit log on every write. Each module lists its fields, its state machine, the rules that must always hold (on-hand never below zero, received never more than ordered plus tolerance), and the tests Claude must write first. A short guide turns the owner's plain words into `erp.config.json` (modules, units, label formats, roles).
+
+With `--blueprint`:
+
+1. `init` puts the pack in `.claude/lightsout/blueprints/` (protected: a run can't edit it).
+2. The plan and build prompts tell Claude to read it first.
+3. Before the first build round, the harness copies the MCP ops server into `ops/mcp/` (only if it isn't there) and adds a check, `mcp-smoke`, that starts the server and lists its tools. The work isn't green until that passes too.
+
+## Claude runs it (MCP)
+
+The ERP ships with its own MCP server, so after Claude builds it, Claude can also run it: "receive PO 1042", "print labels for order 88", "what's late this week?".
+
+| Tool | Does |
+| --- | --- |
+| `list_items`, `get_stock` | Find parts; on-hand by location and lot. |
+| `receive_po` | Receive a purchase order into stock. |
+| `create_work_order`, `move_work_order` | Plan production; move it planned -> released -> in progress -> done. |
+| `create_sales_order`, `ship_order` | Take an order; pick, pack and ship it. |
+| `print_labels` | ZPL or PDF labels for items, lots, locations, work orders and shipments. |
+| `whats_late` | Late or due-soon purchase, work and sales orders. |
+| `search_audit` | Who changed what, when and why. |
+
+- **Every write needs a `reason`**, and it lands in the app's audit log with the change. Reads never write.
+- Bad input comes back as a tool error Claude can fix and retry. The server never crashes on it.
+- No dependencies. MCP protocol 2025-06-18 over stdio. It calls the app's REST API at `OPS_API_URL` (default `http://localhost:3000/api`), with `OPS_API_TOKEN` if set. The token is never logged or returned.
+- `init` adds it to `.mcp.json` as `lightsout-ops` when the repo has `ops/mcp/server.mjs`. Your other servers are kept, and `restore` puts the file back.
+- Try it with no app: `OPS_ADAPTER=memory node ops/mcp/server.mjs` runs a demo machine shop in memory.
+
+---
+
 ## Safety
 
 - **Secrets.** The guard hook and deny rules in `.claude/settings.json` stop Claude from reading `.env` files, keys and certificates. During a run, Claude Code starts with secret-looking environment variables removed (anything named like `*TOKEN*`, `*SECRET*`, `*PASSWORD*` or `*API_KEY*`). Only what Claude needs to sign in, plus what you list in `secrets.passEnv`, gets through. Check output and run logs are redacted.
@@ -259,6 +302,7 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
   "ship": "pr-automerge",
   "permissionMode": "auto",
   "engine": "auto",
+  "blueprint": null,
   "context": { "tokenCap": 1500, "lessons": 3, "commits": 3, "files": 5 },
   "doneGate": { "enabled": true, "maxStrikes": 5, "checkTimeoutSec": 600 }
 }
@@ -273,7 +317,8 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 | --- | --- |
 | `setup [--full] [--dry-run] [--no-sign-in] [--no-init]` | Get this computer ready: install what's missing, sign in, add the setup to this repo. |
 | `init [--dry-run] [--no-fable]` | Add or update the setup. |
-| `run "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--engine sdk\|cli] [--allow-dirty] [--no-branch]` | Run the factory. |
+| `run "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--engine sdk\|cli] [--blueprint name] [--allow-dirty] [--no-branch]` | Run the factory. |
+| `blueprint list` / `blueprint show <name>` | See the app blueprints. |
 | `restore [<id>] [--list]` | Undo init. |
 | `restore --run <id> [--delete-branch]` | Undo a run. |
 | `doctor` | Check Node, git, Claude Code, sign-ins, config, hooks, graph, and the optional extras. |

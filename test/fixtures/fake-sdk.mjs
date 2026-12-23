@@ -31,6 +31,7 @@ export async function* query({ prompt, options = {} }) {
   const sessionId = options.resume || options.sessionId || 'fake-session';
   calls.push({
     stage,
+    blueprint: (prompt.match(/\.claude\/lightsout\/blueprints\/\w+\/SKILL\.md/) || [null])[0],
     model: options.model,
     permissionMode: options.permissionMode,
     permissionPrompts: options.permissionPrompts,

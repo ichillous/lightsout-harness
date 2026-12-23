@@ -26,7 +26,7 @@ one-time hookup in the owner portal (keys, scanners, printers, EDI partners).
 ## Build order (days, not weeks)
 
 1. Day 1-2: Agent SDK engine for `run` (same caps, same tests, same safety). Done: `run --engine sdk`.
-2. Day 3: ERP blueprint skill pack + MCP ops-server template.
+2. Day 3: ERP blueprint skill pack + MCP ops-server template. Done: `run --blueprint erp`, `ops/mcp/` server, `mcp-smoke` check.
 3. Day 4-5: Demo plant end to end: a 20-person machine shop, described in one
    paragraph, becomes a working ERP with Claude running it over MCP.
 4. Day 6: Owner portal (keys, devices, data import).

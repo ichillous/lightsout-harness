@@ -35,7 +35,7 @@ const sidIdx = argv.indexOf('--session-id');
 const resIdx = argv.indexOf('--resume');
 const sessionId = resIdx >= 0 ? argv[resIdx + 1] : sidIdx >= 0 ? argv[sidIdx + 1] : 'fake-session';
 const stage = prompt.includes('planning stage') ? 'plan' : prompt.includes('ship it with the lightsout-ship skill') ? 'ship' : 'build';
-calls.push({ stage, args: argv, env: { LIGHTSOUT_RUN: process.env.LIGHTSOUT_RUN, SECRET_TOKEN: process.env.SECRET_TOKEN ?? null } });
+calls.push({ stage, args: argv, blueprint: (prompt.match(/\.claude\/lightsout\/blueprints\/\w+\/SKILL\.md/) || [null])[0], env: { LIGHTSOUT_RUN: process.env.LIGHTSOUT_RUN, SECRET_TOKEN: process.env.SECRET_TOKEN ?? null } });
 fs.writeFileSync(callsFile, JSON.stringify(calls, null, 2));
 const buildCalls = calls.filter((c) => c.stage === 'build').length;
 

@@ -54,9 +54,49 @@ for (const f of files) {
         if (!new RegExp(`^${key}: .+`, 'm').test(fm[1])) problems.push(`${rel}: frontmatter needs "${key}"`);
       }
       const name = (fm[1].match(/^name: (.+)$/m) || [])[1];
-      const expected = isAgent ? path.basename(f, '.md') : path.basename(path.dirname(f));
+      const posix = rel.split(path.sep).join('/');
+      const bpDir = posix.match(/^harness\/blueprints\/([^/]+)\/SKILL\.md$/);
+      const expected = isAgent ? path.basename(f, '.md') : bpDir ? `lightsout-blueprint-${bpDir[1]}` : path.basename(path.dirname(f));
       if (name && name.trim() !== expected) problems.push(`${rel}: name "${name}" should be "${expected}"`);
     }
+  }
+}
+
+// Blueprints: a manifest, a SKILL.md, every linked reference file present, the pack small enough to read,
+// and an ops template with a server and a smoke check.
+const BP = path.join(root, 'harness', 'blueprints');
+const BLUEPRINT_MAX_BYTES = 25 * 1024;
+for (const name of fs.existsSync(BP) ? fs.readdirSync(BP) : []) {
+  const dir = path.join(BP, name);
+  if (!fs.statSync(dir).isDirectory()) continue;
+  const where = `harness/blueprints/${name}`;
+  let manifest = null;
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(dir, 'blueprint.json'), 'utf8'));
+  } catch {
+    problems.push(`${where}: needs a valid blueprint.json`);
+    continue;
+  }
+  if (manifest.name !== name) problems.push(`${where}/blueprint.json: name should be "${name}"`);
+  const skill = path.join(dir, manifest.skill || 'SKILL.md');
+  if (!fs.existsSync(skill)) {
+    problems.push(`${where}: missing ${manifest.skill || 'SKILL.md'}`);
+    continue;
+  }
+  const bpFiles = walk(dir);
+  for (const md of bpFiles.filter((x) => x.endsWith('.md'))) {
+    for (const [, link] of fs.readFileSync(md, 'utf8').matchAll(/\]\(([^)#\s]+\.md)\)/g)) {
+      if (/^[a-z]+:/i.test(link)) continue;
+      if (!fs.existsSync(path.join(path.dirname(md), link))) problems.push(`${path.relative(root, md)}: links to missing ${link}`);
+    }
+  }
+  const bytes = bpFiles.reduce((n, x) => n + fs.statSync(x).size, 0);
+  if (bytes > BLUEPRINT_MAX_BYTES) problems.push(`${where}: ${bytes} bytes; keep a blueprint under ${BLUEPRINT_MAX_BYTES}`);
+  if (manifest.ops) {
+    const tpl = path.join(root, 'harness', 'templates', String(manifest.ops.template || ''));
+    for (const need of ['server.mjs', 'smoke.mjs', 'adapter.mjs']) if (!fs.existsSync(path.join(tpl, need))) problems.push(`${where}: ops template "${manifest.ops.template}" needs ${need}`);
+    if (!manifest.ops.dir || /^[/\\]|\.\./.test(manifest.ops.dir)) problems.push(`${where}/blueprint.json: ops.dir must be a relative path inside the repo`);
+    if (!Array.isArray(manifest.ops.tools) || !manifest.ops.tools.length) problems.push(`${where}/blueprint.json: ops.tools must list the tools`);
   }
 }
 

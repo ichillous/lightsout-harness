@@ -1,0 +1,10 @@
+{
+  "name": "erp",
+  "title": "Small-plant ERP",
+  "skill": "SKILL.md",
+  "ops": {
+    "template": "mcp-ops",
+    "dir": "ops/mcp",
+    "tools": ["list_items", "get_stock", "receive_po", "create_work_order", "move_work_order", "create_sales_order", "ship_order", "print_labels", "whats_late", "search_audit"]
+  }
+}
