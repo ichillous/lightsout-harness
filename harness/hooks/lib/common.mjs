@@ -19,7 +19,25 @@ export const DEFAULT_CONFIG = Object.freeze({
   blueprint: null,
   context: { tokenCap: 1500, lessons: 3, commits: 3, files: 5 },
   doneGate: { enabled: true, maxStrikes: 5, checkTimeoutSec: 600 },
-  graph: { maxFiles: 5000, budgetMs: 4000, maxFileBytes: 300000 },
+  graph: {
+    maxFiles: 200000,
+    budgetMs: 4000,
+    maxFileBytes: 300000,
+    commits: 300,
+    moduleDepth: 2,
+    neo4j: {
+      enabled: true,
+      image: 'neo4j:2026-community',
+      heap: '1G',
+      pagecache: '512M',
+      batchSize: 500,
+      syncBudgetMs: 60000,
+      queryTimeoutMs: 1500,
+      contextBudgetMs: 800,
+      windowsZipVersion: '2026.11.0'
+    }
+  },
+  dashboard: { autoStart: true, port: 4747 },
   secrets: {
     denyGlobs: ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'credentials.json', '*.keystore', '.npmrc', '.pypirc', '.netrc'],
     allowGlobs: ['.env.example', '.env.sample', '.env.template', '.env.dist'],
