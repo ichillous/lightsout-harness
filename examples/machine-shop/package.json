@@ -1,0 +1,12 @@
+{
+  "name": "example-machine-shop-erp",
+  "private": true,
+  "type": "module",
+  "description": "The reference ERP the lightsout-harness erp blueprint aims for: a 20-person machine shop.",
+  "scripts": {
+    "start": "node app/server.mjs",
+    "demo": "node demo/run-demo.mjs",
+    "test": "node --test test/app.test.mjs test/day.test.mjs"
+  },
+  "engines": { "node": ">=18.17" }
+}

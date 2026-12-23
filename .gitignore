@@ -5,3 +5,7 @@ node_modules/
 .lightsout/runs/
 .lightsout/backups/
 .lightsout/graph.json
+
+# demo data written by the example ERP
+examples/*/data/
+machine-shop-demo*/

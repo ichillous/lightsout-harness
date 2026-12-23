@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "lightsout-ops": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["ops/mcp/server.mjs"],
+      "env": {
+        "OPS_ADAPTER": "${OPS_ADAPTER:-http}",
+        "OPS_API_URL": "${OPS_API_URL:-http://localhost:3000/api}",
+        "OPS_API_TOKEN": "${OPS_API_TOKEN:-}"
+      }
+    }
+  }
+}

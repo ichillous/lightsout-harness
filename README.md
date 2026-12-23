@@ -218,6 +218,18 @@ With `--blueprint`:
 2. The plan and build prompts tell Claude to read it first.
 3. Before the first build round, the harness copies the MCP ops server into `ops/mcp/` (only if it isn't there) and adds a check, `mcp-smoke`, that starts the server and lists its tools. The work isn't green until that passes too.
 
+## Try the demo
+
+See the whole idea in one command: a 20-person machine shop, described in one paragraph, with a finished ERP that Claude runs over MCP. No Claude account needed.
+
+```bash
+npx lightsout-harness demo machine-shop            # copy it to a new folder and run a day in the plant
+npx lightsout-harness demo machine-shop --serve    # same, then keep the dashboard open
+npx lightsout-harness demo machine-shop --build    # Claude builds the ERP from the paragraph (uses your plan)
+```
+
+The day runs only through the MCP tools: what's late, receive a purchase order (new bar goes to QA hold), print lot labels, take a customer order, make the parts step by step, ship three orders UPS with labels, and read the audit log. Each step prints one plain line. The reference app is in [`examples/machine-shop/`](examples/machine-shop/).
+
 ## Claude runs it (MCP)
 
 The ERP ships with its own MCP server, so after Claude builds it, Claude can also run it: "receive PO 1042", "print labels for order 88", "what's late this week?".
@@ -319,6 +331,7 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 | `init [--dry-run] [--no-fable]` | Add or update the setup. |
 | `run "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--engine sdk\|cli] [--blueprint name] [--allow-dirty] [--no-branch]` | Run the factory. |
 | `blueprint list` / `blueprint show <name>` | See the app blueprints. |
+| `demo machine-shop [--serve] [--dir folder]` / `demo machine-shop --build` | Run the machine-shop demo, or have Claude build it. |
 | `restore [<id>] [--list]` | Undo init. |
 | `restore --run <id> [--delete-branch]` | Undo a run. |
 | `doctor` | Check Node, git, Claude Code, sign-ins, config, hooks, graph, and the optional extras. |
