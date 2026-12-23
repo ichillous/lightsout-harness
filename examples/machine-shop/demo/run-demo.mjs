@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { startApp, stopChild } from './processes.mjs';
+import { startApp, stopChild, hasExited } from './processes.mjs';
 import { connectMcp } from './mcp-client.mjs';
 import { runDay } from './day.mjs';
 
@@ -14,7 +14,7 @@ const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
  * dir: the demo folder (with app/, ops/mcp/ and erp.config.json). Starts from fresh demo data
- * unless keepData. Resolves { ok, result, error, url, pids }. Every process it starts is stopped
+ * unless keepData. Resolves { ok, result, error, url, pids, exited }. Every process it starts is stopped
  * before it resolves, unless serve is on (then on Ctrl+C or when stop() is called).
  */
 export async function runDemo({ dir = HERE, log = console.log, serve = false, keepData = false, waitForStop } = {}) {
@@ -26,6 +26,10 @@ export async function runDemo({ dir = HERE, log = console.log, serve = false, ke
   let app = null;
   let mcp = null;
   const pids = {};
+  const children = {};
+  // Filled in after every child is stopped. A child's own exit state is the reliable check:
+  // a PID can be handed to a new process right away (Windows reuses them quickly).
+  const exited = {};
   const stopAll = async () => {
     if (mcp) await mcp.close();
     if (app) await stopChild(app.child);
@@ -35,8 +39,10 @@ export async function runDemo({ dir = HERE, log = console.log, serve = false, ke
   try {
     app = await startApp({ cwd: dir, env: { ERP_DATA: dataFile, ERP_API_TOKEN: token, ERP_SEED: 'demo' } });
     pids.app = app.child.pid;
+    children.app = app.child;
     mcp = await connectMcp({ server: path.join('ops', 'mcp', 'server.mjs'), cwd: dir, env: { OPS_ADAPTER: 'http', OPS_API_URL: `${app.url}/api`, OPS_API_TOKEN: token } });
     pids.mcp = mcp.child.pid;
+    children.mcp = mcp.child;
     log(`The ERP is running at ${app.url} and Claude's MCP ops server is connected (${mcp.tools.length} tools).`);
     log('A day in the plant, done only through the MCP tools:');
     log('');
@@ -48,11 +54,12 @@ export async function runDemo({ dir = HERE, log = console.log, serve = false, ke
       log(`Dashboard: ${app.url}/  (press Ctrl+C to stop)`);
       await (waitForStop ? waitForStop() : new Promise(() => {}));
     }
-    return { ok: true, result, url: app.url, pids };
+    return { ok: true, result, url: app.url, pids, exited };
   } catch (err) {
-    return { ok: false, error: err.message, url: app && app.url, pids };
+    return { ok: false, error: err.message, url: app && app.url, pids, exited };
   } finally {
     await stopAll();
+    for (const [name, child] of Object.entries(children)) exited[name] = hasExited(child);
     process.removeListener('SIGINT', onSignal);
   }
 }

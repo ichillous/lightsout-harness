@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runDemo } from '../demo/run-demo.mjs';
-import { startApp, stopChild, alive } from '../demo/processes.mjs';
+import { startApp, stopChild, hasExited } from '../demo/processes.mjs';
 import { connectMcp } from '../demo/mcp-client.mjs';
 import { loadConfig } from '../app/config.mjs';
 import { openStore } from '../app/store.mjs';
@@ -48,8 +48,7 @@ test('day: the scripted day runs over stdio MCP against the real app, then every
     assert.doesNotMatch(out, /[0-9a-f]{48}/, 'the run token is never printed');
 
     // Both processes are gone (the same check works on Windows).
-    assert.equal(alive(r.pids.app), false);
-    assert.equal(alive(r.pids.mcp), false);
+    assert.deepEqual(r.exited, { app: true, mcp: true });
 
     // The books balance, and the audit log says who did what and why.
     const store = openStore({ file: path.join(dir, 'data', 'erp.json') });
@@ -104,8 +103,8 @@ test('processes: stopChild ends a polite child by closing stdin, and kills one t
   const stubborn = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
   assert.deepEqual(await stopChild(polite), { forced: false });
   assert.deepEqual(await stopChild(stubborn, { graceMs: 500 }), { forced: true });
-  assert.equal(alive(polite.pid), false);
-  assert.equal(alive(stubborn.pid), false);
+  assert.equal(hasExited(polite), true);
+  assert.equal(hasExited(stubborn), true);
   assert.deepEqual(await stopChild(stubborn), { forced: false }, 'stopping a stopped child is a no-op');
 });
 
@@ -115,7 +114,7 @@ test('processes: the app stops on its own when the parent closes its stdin', asy
     const app = await startApp({ cwd: dir, env: { ERP_DATA: path.join(dir, 'data', 'erp.json') } });
     assert.equal((await fetch(`${app.url}/api/health`)).status, 200);
     assert.deepEqual(await stopChild(app.child), { forced: false });
-    assert.equal(alive(app.child.pid), false);
+    assert.equal(hasExited(app.child), true);
   } finally {
     rm(dir);
   }

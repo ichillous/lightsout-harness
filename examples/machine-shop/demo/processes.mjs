@@ -37,7 +37,12 @@ export async function stopChild(child, { graceMs = 4000 } = {}) {
   return { forced: true };
 }
 
-/** Is a process still running? Works on every OS. */
+/** Has this child exited? Use this for children we started: their PIDs can be reused at once. */
+export function hasExited(child) {
+  return !!child && (child.exitCode !== null || child.signalCode !== null);
+}
+
+/** Is a process still running? Works on every OS, but a PID can be reused, so prefer hasExited for our own children. */
 export function alive(pid) {
   try {
     process.kill(pid, 0);
