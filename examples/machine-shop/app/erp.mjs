@@ -85,7 +85,10 @@ export function emptyDb() {
   };
 }
 
-export function createErp({ config: cfg, store, now = () => new Date(), secrets = [] }) {
+/**
+ * carriers(name): { configured, live } for a shipping carrier, from the owner portal. Default: none hooked up.
+ */
+export function createErp({ config: cfg, store, now = () => new Date(), secrets = [], carriers: carrierHook = () => ({ configured: false, live: false }) }) {
   const locations = new Map(cfg.inventory.locations.map((l) => [l.code, l]));
   const firstLoc = (type) => (cfg.inventory.locations.find((l) => l.type === type) || {}).code;
   const units = new Set([...cfg.units.base, ...cfg.units.conversions.flatMap((c) => [c.from, c.to])]);
@@ -588,8 +591,25 @@ export function createErp({ config: cfg, store, now = () => new Date(), secrets 
       const cu = db.customers.find((c) => c.code === so.customer) || {};
       const sh = { shipment: `SH-${++db.seq.shipment}`, so: so.so, customer: so.customer, customerName: so.customerName, shipTo: cu.shipTo || [], at: now().toISOString(), date: today(), carrier, tracking: i.tracking ? String(i.tracking).slice(0, 100) : null, packages: Array.isArray(i.packages) ? i.packages.slice(0, 50) : [], lines, status: 'shipped' };
       db.shipments.push(sh);
-      const note = carrier && !sh.tracking ? `${carrier} is not hooked up yet, so there is no tracking number. Hook up ${carrier} in the owner portal to buy real labels.` : undefined;
+      const hook = carrier ? carrierHook(carrier) || {} : {};
+      const note = !carrier || sh.tracking
+        ? undefined
+        : hook.live
+          ? `${carrier} is configured in the owner portal and live carrier calls are on: the label and tracking number are being bought from ${carrier} (this hookup is not verified against the live ${carrier} service yet).`
+          : hook.configured
+            ? `${carrier} is configured in the owner portal (a real carrier). Live carrier calls are off (ERP_CARRIER_LIVE), so no tracking number yet; the label file is saved as before.`
+            : `${carrier} is not hooked up yet, so there is no tracking number. Hook up ${carrier} in the owner portal to buy real labels.`;
+      if (hook.live && !sh.tracking) sh.carrierStatus = 'buying label';
       return { result: { ...sh, status: so.status, note }, id: so.so, action: 'ship', before, after: so, summary: `shipped ${lines.map((l) => `${l.qty} ${l.sku}${l.lot ? ` lot ${l.lot}` : ''}`).join(', ')} on ${sh.shipment} to ${so.customerName}` };
+    } }),
+
+    // Internal: the carrier adapter records what the carrier sent back. Not a REST route or an MCP tool.
+    setShipmentTracking: W({ perm: 'shipping.ship', module: 'shipping', entity: 'shipment', run: (db, i) => {
+      const sh = find(db.shipments, 'shipment', i.shipment, 'shipment');
+      const before = { tracking: sh.tracking, carrierStatus: sh.carrierStatus || null };
+      sh.tracking = i.tracking ? String(i.tracking).slice(0, 100) : sh.tracking;
+      sh.carrierStatus = i.error ? `label not bought: ${String(i.error).slice(0, 200)}` : 'label bought';
+      return { result: clone(sh), id: sh.shipment, action: 'carrier', before, after: { tracking: sh.tracking, carrierStatus: sh.carrierStatus }, summary: `${sh.carrier} ${i.error ? 'did not make a label' : `label bought, tracking ${sh.tracking}`} for ${sh.shipment}` };
     } }),
 
     // ---------------- labels

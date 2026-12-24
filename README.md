@@ -28,10 +28,11 @@ On **Linux**: use the Mac line in a terminal.
 | Git | keeps every version of your code | Homebrew, or Apple's tools | winget | your package manager |
 | Claude Code | the AI that writes the code | official installer | official installer | official installer |
 | GitHub CLI | lets Claude open pull requests | Homebrew | winget | your package manager |
+| Neo4j | holds the code graph for big codebases and feeds the dashboard | Docker if it's running, else Homebrew | Docker if it's running, else Java 21 + the official server zip | Docker if it's running, else Neo4j's apt or yum repo |
 
-Then it signs you in. Your browser opens for **Claude** (you need a Pro, Max, Team or Enterprise plan) and for **GitHub**. It never sees or saves your passwords. Last, if you ran it inside a project folder, it adds the harness to that project.
+Then it signs you in. Your browser opens for **Claude** (you need a Pro, Max, Team or Enterprise plan) and for **GitHub**. It never sees or saves your passwords. Last, if you ran it inside a project folder, it adds the harness to that project and starts that project's code graph in Neo4j. If Neo4j can't run on your computer, it says so in one line and the harness keeps working without it.
 
-**3. Want the extras too?** Graphify (turns your code into a knowledge graph) and Neo4j (a database to explore that graph):
+**3. Want the extra too?** Graphify (turns your code and docs into a knowledge graph Claude can search):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.sh | bash -s -- --full
@@ -41,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/ichillous/lightsout-harness/main/in
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.ps1))) -Full
 ```
 
-Already have Node? The same setup is one command: `npx lightsout-harness setup` (add `--full` for the extras). Run it again any time: it skips what's already there and fixes what's missing. Check everything with `npx lightsout-harness doctor`.
+Already have Node? The same setup is one command: `npx lightsout-harness setup` (add `--full` for Graphify). Run it again any time: it skips what's already there and fixes what's missing. Check everything with `npx lightsout-harness doctor`.
 
 **Things you may see, and what to do:**
 
@@ -59,7 +60,7 @@ Paste this repo's link into Claude (the desktop app or Claude Code) and say "set
 
 When someone gives you this repo and asks you to set up their computer or install it:
 
-1. Find the operating system. macOS or Linux: run `curl -fsSL https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.sh | bash`. Windows: run `irm https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.ps1 | iex` in PowerShell. For Graphify and Neo4j too, add `-s -- --full` (bash) or use the `-Full` form above (PowerShell). Run it from their project folder if they have one, so the harness is added there too.
+1. Find the operating system. macOS or Linux: run `curl -fsSL https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.sh | bash`. Windows: run `irm https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.ps1 | iex` in PowerShell. Neo4j is part of the default setup. For Graphify too, add `-s -- --full` (bash) or use the `-Full` form above (PowerShell). Run it from their project folder if they have one, so the harness is added there too.
 2. Before you run it, tell them in one line that it installs free tools (listed above), each under its own license.
 3. Without a keyboard attached, the setup can't do the browser sign-ins itself. It prints them under **Summary** with `FIX` and an arrow. Tell the person each line exactly: usually `claude auth login` and `gh auth login --web`, typed in their own terminal.
 4. On a Mac with no Homebrew, it installs Node.js in the home folder (no password needed). If Git is missing, a window from Apple opens: tell them to click Install, then run the line again.
@@ -103,16 +104,18 @@ After `init`, open Claude Code in the repo as usual. The first time, Claude Code
 | Piece | Where | What it does |
 | --- | --- | --- |
 | Context hook | `.claude/lightsout/hooks/retrieve-context.mjs` | On every prompt: matching files and symbols, their callers, recent commits, and the lessons that apply. Capped at about 1,500 tokens. |
-| Session hook | `.claude/lightsout/hooks/session-start.mjs` | Rebuilds the code graph when `HEAD` moves (time-boxed, so huge repos never stall). |
+| Session hook | `.claude/lightsout/hooks/session-start.mjs` | Brings the code graph up to date (time-boxed; a huge repo finishes in the background), names the hot spots and the dashboard address. |
+| Edit hook | `.claude/lightsout/hooks/graph-update.mjs` | After every Edit or Write, queues the file and wakes a background worker that syncs it into the graph (and Neo4j). Never makes Claude wait. |
 | Guard hook | `.claude/lightsout/hooks/guard.mjs` | Blocks reading or printing secrets (`.env`, keys, certificates), dumping the environment, force-pushing shared branches, and deleting the root or home folder. |
 | Done gate | `.claude/lightsout/hooks/done-gate.mjs` | When Claude says it's done, runs your checks. If one fails, Claude keeps working. Strike 2 brings in the Opus architect, strike 3 the Fable oracle. After 5 strikes it stops and writes `.lightsout/blockers.md`. |
 | Subagents | `.claude/agents/lightsout-*.md` | `architect` (Opus) plans. `builder` (Sonnet) writes code test-first. `scout` (Haiku) searches and runs tests. `reviewer` (Sonnet) reviews the diff. `lesson-reviewer` (Haiku) verifies lessons. `oracle` (Fable) is only for the hardest calls. |
-| Skills | `.claude/skills/lightsout-*` | `lightsout-factory` (the whole flow), `lightsout-ship` (GitHub and Bitbucket), `lightsout-lessons` (memory). |
+| Skills | `.claude/skills/lightsout-*` | `lightsout-factory` (the whole flow), `lightsout-ship` (GitHub and Bitbucket), `lightsout-lessons` (memory), `lightsout-neo4j` (sets up the code graph in Neo4j and the dashboard, no questions asked). |
 | Blueprints | `.claude/lightsout/blueprints/` | App skill packs (like `erp`) that `run --blueprint` points Claude to, plus the MCP smoke check. |
 | Rules | `CLAUDE.md` | A short managed block between `lightsout:start` and `lightsout:end`. Your own text is never touched. |
 | Config | `.lightsout/config.json` | Checks, caps, models, ship mode. Your test and lint commands are detected for Node, Java (Maven, Gradle), Python, Go, Rust, .NET and Ruby. |
 | Memory | `.lightsout/lessons.md` | Verified lessons: what broke, the fix, the rule, and the evidence. |
-| Code graph | `.lightsout/graph.json` | Files, symbols and imports. Built only from files git tracks, so ignored files such as `.env` are never indexed. |
+| Code graph | `.lightsout/graph.json` (and Neo4j) | Files, symbols, imports resolved to files, which symbols each file calls, tests and the files they cover, and recent commits. Built only from files git tracks, so ignored files such as `.env` are never indexed. |
+| Neo4j queries | `.claude/lightsout/neo4j/queries.cypher` | Saved queries for Neo4j Browser: the same views as the dashboard. |
 
 All hooks are plain Node scripts with no dependencies, started as `node <script>` (exec form), so they behave the same on Windows without Git Bash. Every hook **fails open**: if a hook crashes, it logs to `.lightsout/state/hook-errors.log` and gets out of the way.
 
@@ -198,6 +201,55 @@ Set `"ship"` in the config, or pass `--ship`:
 
 ---
 
+## Code graph (Neo4j)
+
+Big apps need a real map. The harness keeps one: every file, symbol, import, call, test and the files each test covers, plus recent commits and lessons. It lives in **Neo4j** (a graph database) when it can run on your computer, and in `.lightsout/graph.json` always, as the fallback.
+
+```bash
+npx lightsout-harness graph up       # start this repo's Neo4j, set its password, build the schema, sync
+npx lightsout-harness graph status   # is it up, how big is the graph, when was the last sync
+npx lightsout-harness graph sync     # sync what changed (resumes a partial sync on a huge repo)
+npx lightsout-harness graph rebuild  # wipe and rebuild it from the code
+npx lightsout-harness graph down     # stop it; the data stays
+npx lightsout-harness graph queries  # saved queries to paste into Neo4j Browser
+```
+
+What happens:
+
+- **Install, no clicks.** `setup` picks the most reliable way for your computer: Docker when it's running (any OS; image `neo4j:2026-community`), else Homebrew on a Mac, Neo4j's own apt or yum repo on Linux, or Java 21 plus the official server zip on Windows. If a step needs your password (Linux `sudo`), it prints that one line for you to type.
+- **One Neo4j per repo**, on its own local ports, listening on 127.0.0.1 only.
+- **The password** is a new random 32-character one, saved only in `.lightsout/secrets/neo4j.json`: gitignored, owner-only, never printed or logged, and blocked for Claude by the guard hook. Lost it? `graph up` starts that repo's database over with a new one; the graph is rebuilt from your code.
+- **Claude reads it.** Before every prompt, the context hook asks Neo4j for the matching files, their callers, the blast radius of a change (callers of callers), the tests that cover them and the hot spots. It has 0.8 seconds. Slow, down or broken? It uses `graph.json` instead, silently, and skips Neo4j for 30 seconds.
+- **Always current.** Every Edit or Write is synced a moment later by a background worker; `run` syncs at the end of every round; the session hook catches up on anything else. Only files whose content changed are sent, in batches (`UNWIND`/`MERGE`), with a time cap per sync and resume.
+- **Sized for 100k+ files.** Updates stat files and re-read only changed ones; indexing and syncing stop at a time budget and pick up where they stopped. Change the memory for big graphs in `.lightsout/config.json` (`graph.neo4j.heap`, `graph.neo4j.pagecache`), then run `graph down` and `graph up`.
+
+Neo4j can't run here? Everything still works on `graph.json`; `doctor` and `graph status` say so in one line. Details, sources and limits: [docs/neo4j.md](docs/neo4j.md).
+
+### Grounding: built for an AI-only workflow
+
+The graph is for Claude first. It keeps Claude building against the real code instead of guessing:
+
+- **Before every edit**, Claude gets the file's real map: what it defines, which files use which of its names, what it imports, and the tests to run. A new file gets the names already in its folder. From Neo4j in a 250 ms budget, or `graph.json` on smaller repos.
+- **After every edit**, a check flags imports of files or packages that don't exist, named imports the target doesn't define, and calls of names nothing defines (JavaScript and TypeScript; Python imports). Claude sees the flags at once, and the done gate fails until they're fixed.
+- `npx lightsout-harness graph bench` times the lookups on your repo. Measured numbers, and what is not measured yet, are in [docs/neo4j.md](docs/neo4j.md#grounding-the-graph-is-for-claude-first).
+
+## Dashboard
+
+```bash
+npx lightsout-harness dashboard                # opens on http://127.0.0.1:4747/ (Ctrl+C stops it)
+npx lightsout-harness dashboard --background   # keep it running
+```
+
+A live, read-only page for the owner and the team, on this computer only:
+
+- **Architecture map**: folders and files as circles sized by file count, imports as arrows. Zoom, pan, click a folder to open it. Big repos are clustered by folder, so even 100k files show as a few hundred circles per level.
+- **Hot spots**: the files that change most and the files most depended on.
+- **Test coverage map**: per module, how many files have a test that covers them, and the untested files that matter most.
+- **Build progress**: the current `run`, its rounds, check results, money, time and round caps.
+- **Lessons learned** and **recent activity** (syncs, rounds, commits).
+
+It refreshes itself every time the graph syncs, so during a build it changes as Claude writes code, and after the build it stays current as you work. `run` starts it in the background and puts its address in `report.md`. Dark and light themes, keyboard navigation, and a menu button on phones. No outside requests: plain HTML, CSS and JS served by the harness.
+
 ## Blueprints
 
 A blueprint is a skill pack Claude reads before it builds a kind of app, so it doesn't start from zero. The first one is **`erp`**: a small-plant ERP.
@@ -217,6 +269,23 @@ With `--blueprint`:
 1. `init` puts the pack in `.claude/lightsout/blueprints/` (protected: a run can't edit it).
 2. The plan and build prompts tell Claude to read it first.
 3. Before the first build round, the harness copies the MCP ops server into `ops/mcp/` (only if it isn't there) and adds a check, `mcp-smoke`, that starts the server and lists its tools. The work isn't green until that passes too.
+
+## Owner portal
+
+The plant owner's one touch point, built into every ERP the factory makes (and the machine-shop demo) at
+`/portal`. Claude builds and runs the rest; the owner hooks it up to the outside world here, once:
+
+- **Connections**: UPS, FedEx, email and accounting keys, encrypted on the plant's computer, shown back only as the last 4.
+- **Devices**: label printers by IP with a "print a test label" button (saved to a file when no printer answers), and a scanner test.
+- **Network**: where the app listens, and a one-click check that Claude's MCP server can reach it.
+- **EDI partners**: "needs certification" until the owner marks a test the partner confirmed.
+- **Import**: old data from Excel (CSV) with a preview, column matching and a dry run first; screenshots are queued for Claude to read. Imports never stop the running app.
+- **Activity**: every portal change, with no secret values.
+
+The password is set from a terminal (`npm run owner-password`), never the web. Sign-in is rate limited, the
+session cookie is HttpOnly and SameSite=Strict, and every form has a CSRF token. Claude never sees a key: the
+MCP tool `connection_status` says only which hookups are done. Not verified yet: live carrier calls (UPS),
+real print jobs, email, accounting and EDI exchange. See [examples/machine-shop/README.md](examples/machine-shop/README.md).
 
 ## Try the demo
 
@@ -334,15 +403,19 @@ The plugin brings the hooks, subagents and skills to every repo. Use `npx lights
 | `demo machine-shop [--serve] [--dir folder]` / `demo machine-shop --build` | Run the machine-shop demo, or have Claude build it. |
 | `restore [<id>] [--list]` | Undo init. |
 | `restore --run <id> [--delete-branch]` | Undo a run. |
-| `doctor` | Check Node, git, Claude Code, sign-ins, config, hooks, graph, and the optional extras. |
-| `graph` | Rebuild the code graph now. |
+| `doctor` | Check Node, git, Claude Code, sign-ins, config, hooks, graph, Neo4j, the dashboard and the optional extras. |
+| `graph` | Bring the code graph up to date now (and Neo4j, if it's up). |
+| `graph up` / `down` / `status` / `sync` / `rebuild` / `queries` | Run this repo's Neo4j and its code graph. See "Code graph (Neo4j)". |
+| `graph bench [--samples n]` | Time the lookup Claude gets before each edit, from Neo4j and `graph.json`, and the whole hook. |
+| `dashboard [--port n] [--background]` | The live dashboard on 127.0.0.1. |
 | `context "<prompt>"` | Show the 4D context a prompt would get. |
 | `lessons prune` | Tidy the lessons file. |
 
 ## Limits, honestly
 
-- The code graph uses fast pattern matching, not a full parser. It's a map for finding things, not a compiler. For a deeper graph, `setup --full` installs [Graphify](https://github.com/safishamsi/graphify) and its Claude Code skill; run `graphify .` in your repo. The hooks still give the 1,500-token summary.
-- Neo4j on Linux has no one-line install, so `setup --full` links to Neo4j's Linux guide instead. On a Mac it installs the Neo4j server with Homebrew (start it with `neo4j console`); on Windows it installs Neo4j Desktop.
+- The code graph uses fast pattern matching, not a full parser. It's a map for finding things, not a compiler: calls and test coverage are best effort. For a deeper graph, `setup --full` installs [Graphify](https://github.com/safishamsi/graphify) and its Claude Code skill; run `graphify .` in your repo. The hooks still give the 1,500-token summary.
+- The grounding check proves only what it can see on disk: JavaScript and TypeScript fully, Python imports only, other languages not yet. It is tuned to flag nothing it can't prove, so it can miss things. How much it lowers made-up code in real sessions is not measured yet.
+- Neo4j Community Edition is one server (no cluster), licensed GPL v3. The harness only installs and talks to it; it doesn't ship Neo4j's code, and the harness stays MIT. Windows without Docker needs Java 21. Linux without Docker or apt/yum gets a link. See [docs/neo4j.md](docs/neo4j.md).
 - Lights-out only works as well as your checks. Weak tests mean weak proof. That's why the plan writes the acceptance tests first.
 - Auto-merge needs it to be turned on for the repository (GitHub) or a green build status (Bitbucket). Otherwise the pull request stays open and the run report says so.
 

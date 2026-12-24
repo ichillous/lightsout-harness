@@ -8,11 +8,16 @@ import { doctor } from './doctor.mjs';
 import { setup } from './setup.mjs';
 import { demo, DEMOS } from './demo.mjs';
 import { listBlueprints, getBlueprint, repoSkillPath } from './lib/blueprints.mjs';
-import { loadConfig, writeJson } from '../harness/hooks/lib/common.mjs';
+import { loadConfig } from '../harness/hooks/lib/common.mjs';
 import { repoRoot } from '../harness/hooks/lib/git.mjs';
-import { buildGraph, graphPath } from '../harness/hooks/lib/graph.mjs';
+import { syncAll } from '../harness/hooks/lib/graph-sync.mjs';
+import { graphUp, graphDown, graphStatus } from './lib/neo4j-setup.mjs';
+import { startDashboard, ensureDashboard, runningDashboard } from './dashboard.mjs';
+import { PKG_ROOT } from './init.mjs';
 import { loadLessons, pruneLessons, writeLessons } from '../harness/hooks/lib/lessons.mjs';
 import { buildContext } from '../harness/hooks/lib/context.mjs';
+import { benchGrounding, renderBench, GROUND_HOOK } from './lib/bench.mjs';
+import { neo4jFor } from '../harness/hooks/lib/neo4j.mjs';
 
 const HELP = `lightsout-harness ${VERSION}
 A lights-out software factory for Claude Code.
@@ -66,7 +71,24 @@ Usage:
       Undo a run: switch back to the branch you started from.
 
   npx lightsout-harness doctor          Check that everything is set up.
-  npx lightsout-harness graph           Rebuild the code graph now.
+
+  Code graph (Neo4j, with .lightsout/graph.json as the fallback):
+  npx lightsout-harness graph           Bring the code graph up to date now (and Neo4j, if it's up).
+  npx lightsout-harness graph up        Start this repo's Neo4j (Docker or the installed server), set its
+                                        password, create the schema and sync the graph.
+  npx lightsout-harness graph down      Stop it. The data stays.
+  npx lightsout-harness graph status    Is it up, how big is the graph, when was the last sync.
+  npx lightsout-harness graph sync      Sync what changed (resumes a partial sync).
+  npx lightsout-harness graph rebuild   Wipe and rebuild the graph from the code.
+  npx lightsout-harness graph queries   Print saved queries for Neo4j Browser.
+  npx lightsout-harness graph bench     Time the lookup Claude gets before each edit (Neo4j and graph.json)
+                                        on this repo, and the whole hook end to end.
+
+  npx lightsout-harness dashboard [--port <n>] [--background]
+      Open the live dashboard on http://127.0.0.1:4747/ (read-only, this computer only):
+      architecture map, hot spots, test coverage, build progress, lessons, activity.
+      It refreshes itself on every code change.
+
   npx lightsout-harness context "<prompt>"   Show the 4D context a prompt would get.
   npx lightsout-harness lessons prune   Drop expired lessons, merge duplicates.
   npx lightsout-harness --version | --help
@@ -74,7 +96,7 @@ Usage:
 Exit codes for run: 0 green, 1 checks still failing, 2 a cap was hit, 3 setup problem.
 `;
 
-const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine', 'blueprint', 'dir']);
+const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine', 'blueprint', 'dir', 'port', 'idle-minutes', 'samples']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -120,7 +142,7 @@ export async function main(argv = process.argv.slice(2)) {
     switch (cmd) {
       case 'setup': {
         const profile = flags.full ? 'full' : flags.profile || process.env.LIGHTSOUT_PROFILE || 'core';
-        const r = setup({ profile, dryRun: !!flags['dry-run'], signIn: !flags['no-sign-in'], initRepo: !flags['no-init'] });
+        const r = await setup({ profile, dryRun: !!flags['dry-run'], signIn: !flags['no-sign-in'], initRepo: !flags['no-init'], graph: !flags['no-graph'] });
         return r.ok ? 0 : 1;
       }
       case 'init':
@@ -171,13 +193,32 @@ export async function main(argv = process.argv.slice(2)) {
         restore({ id: args[0], list: !!flags.list, runId: flags.run, deleteBranch: !!flags['delete-branch'] });
         return 0;
       case 'doctor':
-        return doctor({ claudeBin: flags.claude }).ok ? 0 : 1;
-      case 'graph': {
+        return (await doctor({ claudeBin: flags.claude })).ok ? 0 : 1;
+      case 'graph':
+        return graphCommand(args[0], flags);
+      case 'dashboard': {
         const root = repoRoot(process.cwd());
         if (!root) throw new Error('This folder is not inside a git repository.');
-        const g = buildGraph(root, loadConfig(root));
-        writeJson(graphPath(root), g);
-        console.log(`Code graph: ${Object.keys(g.files).length} files${g.partial ? ' (partial: time or size budget reached)' : ''} -> ${path.relative(root, graphPath(root))}`);
+        if (flags.background) {
+          const url = await ensureDashboard(root, { idleMinutes: flags['idle-minutes'] ? Number(flags['idle-minutes']) : 720 });
+          console.log(url ? `Dashboard: ${url}  (running in the background; it updates itself)` : 'The dashboard did not start. Run it in the foreground to see why: npx lightsout-harness dashboard');
+          return url ? 0 : 1;
+        }
+        const cur = runningDashboard(root);
+        if (cur) {
+          console.log(`Dashboard is already running: ${cur.url}`);
+          return 0;
+        }
+        const port = flags.port !== undefined ? Number(flags.port) : undefined;
+        if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) throw new Error('--port needs a number from 0 to 65535.');
+        const d = await startDashboard({ root, port, idleMinutes: flags['idle-minutes'] ? Number(flags['idle-minutes']) : 0 });
+        console.log('Press Ctrl+C to stop it.');
+        await new Promise((resolve) => {
+          const stop = () => d.close().then(resolve);
+          process.once('SIGINT', stop);
+          process.once('SIGTERM', stop);
+          d.server.once('close', resolve);
+        });
         return 0;
       }
       case 'context': {
@@ -204,6 +245,46 @@ export async function main(argv = process.argv.slice(2)) {
   } catch (err) {
     console.error(`lightsout-harness: ${err.message}`);
     return err.exit ?? EXIT.SETUP;
+  }
+}
+
+async function graphCommand(sub, flags) {
+  const root = repoRoot(process.cwd());
+  if (!root) throw new Error('This folder is not inside a git repository.');
+  const cfg = loadConfig(root);
+  const report = (st) => {
+    console.log(`Code graph: ${st.files} files (${st.changed} changed, ${st.removed} removed)${st.partial ? ', partial: run it again to finish' : ''}${st.backend === 'neo4j' ? `, synced to Neo4j (${st.upserted} sent)` : ', in .lightsout/graph.json'}`);
+    if (st.neo4jError) console.log(`  Neo4j: ${st.neo4jError}`);
+    return st.ok ? 0 : 1;
+  };
+  switch (sub || 'update') {
+    case 'update':
+    case 'sync':
+      return report(await syncAll(root, cfg, { reason: 'command', budgetMs: 300000, log: console.log }));
+    case 'rebuild':
+      return report(await syncAll(root, cfg, { full: true, reason: 'rebuild', budgetMs: 600000, log: console.log }));
+    case 'up': {
+      const up = await graphUp(root, { cfg });
+      if (!up.ok) return 1;
+      if (flags['no-sync']) return 0;
+      return report(await syncAll(root, cfg, { client: up.client, reason: 'graph up', budgetMs: 300000, log: console.log }));
+    }
+    case 'down':
+      graphDown(root);
+      return 0;
+    case 'status':
+      return (await graphStatus(root)).ok ? 0 : 1;
+    case 'bench': {
+      const client = neo4jFor(root, cfg, { ignoreDown: true, timeoutMs: 5000 });
+      const r = await benchGrounding(root, { client, samples: flags.samples ? Number(flags.samples) : 30, hookScript: GROUND_HOOK(PKG_ROOT) });
+      console.log(renderBench(r));
+      return r.error ? 1 : 0;
+    }
+    case 'queries':
+      console.log(fs.readFileSync(path.join(PKG_ROOT, 'harness', 'neo4j', 'queries.cypher'), 'utf8'));
+      return 0;
+    default:
+      throw new Error('Usage: lightsout-harness graph [up | down | status | sync | rebuild | queries | bench]');
   }
 }
 

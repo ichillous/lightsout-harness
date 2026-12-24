@@ -20,7 +20,8 @@ const SECRET_NAME = /(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE|CREDENTIAL)/
 const INSTRUCTIONS =
   'Runs the plant ERP. Read before you write: check stock, orders and whats_late first. ' +
   'Every write tool needs a short "reason" (why), and every write is saved in the audit log. ' +
-  'If a tool returns an error, read it, fix the input, and try again; never guess IDs.';
+  'If a tool returns an error, read it, fix the input, and try again; never guess IDs. ' +
+  'connection_status says which outside hookups (carriers, printers, email) the owner has made; the rest are the owner\'s to make in the owner portal.';
 
 /** Values to hide in anything the server sends or logs. */
 export function secretValues(env = process.env) {

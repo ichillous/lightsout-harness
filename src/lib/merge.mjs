@@ -12,7 +12,8 @@ export const SECRET_DENY_RULES = [
   'Read(./**/*.pem)',
   'Read(./**/id_rsa*)',
   'Read(./**/id_ed25519*)',
-  'Read(./**/credentials.json)'
+  'Read(./**/credentials.json)',
+  'Read(./.lightsout/secrets/**)'
 ];
 
 /** The hook entries init installs, in exec form so they run the same on macOS, Linux and Windows. */
@@ -21,7 +22,11 @@ export function hookEntries(prefix = '${CLAUDE_PROJECT_DIR}/.claude/lightsout/ho
   return {
     SessionStart: [{ hooks: [h('session-start.mjs', 60)] }],
     UserPromptSubmit: [{ hooks: [h('retrieve-context.mjs', 30)] }],
-    PreToolUse: [{ matcher: 'Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|PowerShell', hooks: [h('guard.mjs', 15)] }],
+    PreToolUse: [
+      { matcher: 'Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|PowerShell', hooks: [h('guard.mjs', 15)] },
+      { matcher: 'Edit|Write|MultiEdit', hooks: [h('ground.mjs', 10)] }
+    ],
+    PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [h('graph-update.mjs', 10), h('verify-edit.mjs', 15)] }],
     Stop: [{ hooks: [h('done-gate.mjs', 1800)] }]
   };
 }
@@ -67,7 +72,7 @@ export function mergeClaudeMd(existing, block) {
   return `${text.replace(/\s*$/, '')}\n\n${clean}\n`;
 }
 
-export const GITIGNORE_LINES = ['.lightsout/state/', '.lightsout/runs/', '.lightsout/backups/', '.lightsout/graph.json'];
+export const GITIGNORE_LINES = ['.lightsout/state/', '.lightsout/runs/', '.lightsout/backups/', '.lightsout/graph.json', '.lightsout/secrets/'];
 
 export function mergeGitignore(existing) {
   const text = existing || '';

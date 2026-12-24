@@ -9,10 +9,13 @@ import { loadLessons } from '../harness/hooks/lib/lessons.mjs';
 import { detectHost } from './lib/detect.mjs';
 import { resolveClaude, claudeAvailable, claudeFeatures } from './run.mjs';
 import { HOOK_MARKER } from './lib/merge.mjs';
-import { detectPresent, osKind } from './setup.mjs';
+import { detectPresent, detectNeo4jDesktop, osKind } from './setup.mjs';
+import { readNeo4jSettings, createClient } from '../harness/hooks/lib/neo4j.mjs';
+import { dockerState } from './lib/neo4j-setup.mjs';
+import { runningDashboard } from './dashboard.mjs';
 import { sdkInstalled, SDK_PACKAGE } from './lib/sdk-engine.mjs';
 
-export function doctor({ cwd = process.cwd(), claudeBin, log = console.log } = {}) {
+export async function doctor({ cwd = process.cwd(), claudeBin, log = console.log, fetchImpl } = {}) {
   const rows = [];
   const add = (ok, what, fix = '', optional = false) => rows.push({ ok, what, fix, optional });
 
@@ -35,7 +38,9 @@ export function doctor({ cwd = process.cwd(), claudeBin, log = console.log } = {
 
   const extras = detectPresent({ os: osKind() });
   add(extras.graphify, 'Graphify (optional extra)', 'Run: npx lightsout-harness setup --full', true);
-  add(extras.neo4j, 'Neo4j (optional extra)', 'Run: npx lightsout-harness setup --full', true);
+  const docker = dockerState();
+  const neoAvailable = extras.neo4j || docker === 'running';
+  add(neoAvailable, neoAvailable ? `Neo4j can run here (${docker === 'running' ? 'Docker' : 'installed server'})` : 'Neo4j (for the code graph on big repos)', docker === 'installed' ? 'Start Docker, then run: npx lightsout-harness graph up' : `Run: npx lightsout-harness setup${detectNeo4jDesktop({ os: osKind() }) ? '   (Neo4j Desktop is installed, but the harness needs Docker or the Neo4j server)' : ''}`, true);
 
   const root = repoRoot(cwd);
   add(!!root, root ? `git repo at ${root}` : 'git repo', 'cd into your repository.');
@@ -58,7 +63,20 @@ export function doctor({ cwd = process.cwd(), claudeBin, log = console.log } = {
     const hooked = JSON.stringify(settings.hooks || {}).includes(HOOK_MARKER);
     add(hooked, 'hooks in .claude/settings.json', 'Run: npx lightsout-harness init');
     const graph = loadGraph(root);
-    add(!!graph, graph ? `code graph: ${Object.keys(graph.files).length} files${graph.partial ? ' (partial)' : ''}` : 'code graph', 'It builds on the next session start, or run: npx lightsout-harness graph');
+    add(!!graph, graph ? `code graph: ${Object.keys(graph.files).length} files${graph.partial ? ' (partial, still indexing)' : ''}` : 'code graph', 'It builds on the next session start, or run: npx lightsout-harness graph');
+    const neo = readNeo4jSettings(root);
+    if (!neo) add(false, 'Neo4j for this repo: not set up (the harness uses graph.json)', 'Run: npx lightsout-harness graph up', true);
+    else {
+      let up = false;
+      try {
+        up = await createClient({ url: neo.url, user: neo.user, password: neo.password, database: neo.database, timeoutMs: 3000, fetchImpl }).ping();
+      } catch {
+        up = false;
+      }
+      add(up, up ? `Neo4j for this repo: up at ${neo.url} (${neo.method}; password in .lightsout/secrets, not shown)` : `Neo4j for this repo: not answering at ${neo.url}`, 'Run: npx lightsout-harness graph up', true);
+    }
+    const dash = runningDashboard(root);
+    add(!!dash, dash ? `dashboard: ${dash.url}` : 'dashboard: not running', 'Run: npx lightsout-harness dashboard', true);
     add(true, `lessons: ${loadLessons(root).length}`);
   }
 

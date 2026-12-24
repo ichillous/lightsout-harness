@@ -24,7 +24,9 @@ test('windows: winget ids, PowerShell installer for Claude Code, Graphify with t
   assert.match(s.git.cmd, /^winget install --id Git\.Git -e --source winget/);
   assert.match(s.gh.cmd, /--id GitHub\.cli /);
   assert.match(s.uv.cmd, /--id astral-sh\.uv /);
-  assert.match(s.neo4j.cmd, /--id Neo4j\.Neo4jDesktop /);
+  // No Docker and no Java here: Java 21 first, then the official Neo4j server zip (Neo4j Desktop can't be driven by the harness).
+  assert.match(s.neo4j.cmd, /--id Microsoft\.OpenJDK\.21 /);
+  assert.match(s.neo4j.cmd, /neo4j-community-\$v-windows\.zip/);
   assert.equal(s.claude.shell, 'powershell');
   assert.equal(s.claude.cmd, 'irm https://claude.ai/install.ps1 | iex');
   assert.match(s.graphify.cmd, /uv tool install --python 3\.12 graphifyy/);
@@ -37,8 +39,9 @@ test('full profile installs uv before Graphify; Graphify waits for uv', () => {
   assert.ok(ids.indexOf('uv') < ids.indexOf('graphify'));
   assert.equal(byId(steps).uv.cmd, 'curl -LsSf https://astral.sh/uv/install.sh | sh');
   assert.equal(byId(steps).graphify.action, 'install');
-  assert.equal(byId(steps).neo4j.action, 'manual', 'no simple Neo4j package on Linux');
-  assert.match(byId(steps).neo4j.note, /installation\/linux/);
+  // Neo4j comes from its official apt repo now (no Docker in this plan).
+  assert.equal(byId(steps).neo4j.action, 'install');
+  assert.match(byId(steps).neo4j.cmd, /debian\.neo4j\.com stable latest/);
 });
 
 test('linux apt: update runs once, with sudo; without a usable sudo it tells the person what to type', () => {

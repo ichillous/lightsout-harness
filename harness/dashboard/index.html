@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>lightsout · code graph dashboard</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/app.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Open menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+      </button>
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="10" cy="11" r="3.2" /><circle class="mark-alt" cx="22" cy="10" r="2.4" /><circle cx="16" cy="22" r="4" /><path d="M10 11 16 22 22 10" /></svg>
+        <span class="brand-name">lightsout</span>
+        <span class="repo" id="repo"></span>
+      </div>
+      <div class="live" role="status" aria-live="polite"><span class="dot" id="live-dot" aria-hidden="true"></span><span id="live-text">Connecting</span></div>
+      <span class="badge" id="backend" title="Where the data comes from">loading</span>
+      <button class="icon-btn" id="theme-btn" type="button" aria-label="Switch to light theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
+      </button>
+    </header>
+    <div class="shell">
+      <nav class="nav" id="nav" aria-label="Sections">
+        <a class="nav-link" href="#overview">Overview</a>
+        <a class="nav-link" href="#map">Architecture map</a>
+        <a class="nav-link" href="#hot">Hot spots</a>
+        <a class="nav-link" href="#tests">Test coverage</a>
+        <a class="nav-link" href="#build">Build progress</a>
+        <a class="nav-link" href="#lessons">Lessons learned</a>
+        <a class="nav-link" href="#activity">Recent activity</a>
+        <p class="nav-note">Read-only. Runs on this computer only. Refreshes itself on every code change.</p>
+      </nav>
+      <div class="scrim" id="scrim" hidden></div>
+      <main id="main" tabindex="-1">
+        <section id="overview" class="kpis" aria-label="At a glance"></section>
+
+        <section id="map" class="card span-12" aria-labelledby="map-h">
+          <div class="card-head">
+            <h2 id="map-h">Architecture map</h2>
+            <nav class="crumbs" id="crumbs" aria-label="Map location"></nav>
+            <div class="tools" role="toolbar" aria-label="Map zoom">
+              <button type="button" class="tool" id="zoom-in" aria-label="Zoom in">+</button>
+              <button type="button" class="tool" id="zoom-out" aria-label="Zoom out">&minus;</button>
+              <button type="button" class="tool" id="zoom-fit">Fit</button>
+            </div>
+          </div>
+          <p class="hint">Circles are folders and files, sized by how many files they hold. Lines are imports; thicker means more of them. Fill shows test coverage. Click a folder, or focus it and press Enter, to open it. Keys on the map: + and &minus; zoom, arrows pan, 0 fits.</p>
+          <div class="map-wrap">
+            <svg id="map-svg" role="group" aria-labelledby="map-h" tabindex="0" focusable="true"></svg>
+            <aside class="detail" id="detail" aria-live="polite" aria-label="Selected item"></aside>
+          </div>
+          <div class="legend" aria-label="Legend">
+            <span><i class="sw sw-low"></i>under 40% covered</span>
+            <span><i class="sw sw-mid"></i>40 to 79%</span>
+            <span><i class="sw sw-high"></i>80% or more</span>
+            <span><i class="sw sw-none"></i>no tests apply</span>
+            <span><i class="sw sw-hot"></i>ring: hot spot</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table" id="map-table">
+              <caption>Everything on the map at this level</caption>
+              <thead><tr><th scope="col">Name</th><th scope="col" class="num">Files</th><th scope="col" class="num">Tests</th><th scope="col" class="num">Covered</th><th scope="col" class="num">Changes</th><th scope="col" class="num">Depended on</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="hot" class="card span-6" aria-labelledby="hot-h">
+          <div class="card-head"><h2 id="hot-h">Hot spots</h2></div>
+          <div class="two">
+            <div><h3>Change most</h3><ol class="bars" id="hot-churn"></ol></div>
+            <div><h3>Most depended on</h3><ol class="bars" id="hot-fanin"></ol></div>
+          </div>
+        </section>
+
+        <section id="tests" class="card span-6" aria-labelledby="tests-h">
+          <div class="card-head"><h2 id="tests-h">Test coverage map</h2><span class="sub" id="cov-total"></span></div>
+          <ul class="tiles" id="cov-tiles"></ul>
+          <h3>Untested files that matter most</h3>
+          <ol class="plain" id="cov-hot"></ol>
+        </section>
+
+        <section id="build" class="card span-12" aria-labelledby="build-h">
+          <div class="card-head"><h2 id="build-h">Build progress</h2><span class="sub" id="run-state"></span></div>
+          <div id="run-body"></div>
+        </section>
+
+        <section id="lessons" class="card span-6" aria-labelledby="lessons-h">
+          <div class="card-head"><h2 id="lessons-h">Lessons learned</h2></div>
+          <ol class="lessons" id="lesson-list"></ol>
+        </section>
+
+        <section id="activity" class="card span-6" aria-labelledby="activity-h">
+          <div class="card-head"><h2 id="activity-h">Recent activity</h2></div>
+          <ol class="feed" id="feed"></ol>
+        </section>
+        <p class="foot">lightsout-harness dashboard · data from <span id="foot-backend">the code graph</span> · updated <time id="foot-at"></time></p>
+      </main>
+    </div>
+  </body>
+</html>

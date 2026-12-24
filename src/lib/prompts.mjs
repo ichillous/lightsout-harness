@@ -31,7 +31,7 @@ ${request}
 
 Do this now, without asking questions:
 1. Read CLAUDE.md, .lightsout/config.json and .lightsout/lessons.md. Explore the code (use the lightsout-scout subagent for wide searches).
-2. Write the plan to ${planFile} with: Goal, Acceptance tests (written before code, each naming its file), Steps (small, ordered, each with the files it owns), Blast radius (callers from .lightsout/graph.json), Risks.
+2. Write the plan to ${planFile} with: Goal, Acceptance tests (written before code, each naming its file), Steps (small, ordered, each with the files it owns), Blast radius (callers, their callers and the tests that cover them: run npx lightsout-harness context "<file or symbol>"; it reads Neo4j when it is up, else .lightsout/graph.json), Risks.
 3. If the request is vague, write the acceptance criteria yourself from the codebase and the request.
 ${needChecks ? `4. This repo has no checks yet. Write ${checksFile} as a JSON array like [{"name":"test","cmd":"npm test"}] with the exact commands that will prove the work is done (tests first, then lint). The build stage must make these exist and pass.\n` : ''}
 ${blueprintPlanNote(blueprint)}

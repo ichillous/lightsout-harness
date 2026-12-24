@@ -7,13 +7,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runHook, loadConfig, stateDir, readJson, writeJson, CONFIG_DIR } from './lib/common.mjs';
 import { runChecks, summarizeFailures } from './lib/checks.mjs';
+import { recheckFlags, flagsCheckResult } from './lib/verify.mjs';
 import { dirtyFiles, headSha, isRepo, workFingerprint } from './lib/git.mjs';
 
 await runHook('done-gate', async (input, root) => {
   if (process.env.LIGHTSOUT_RUN === '1') return;
   if (!isRepo(root)) return;
   const cfg = loadConfig(root);
-  if (!cfg.doneGate.enabled || !cfg.checks.length) return;
+  if (!cfg.doneGate.enabled) return;
+  // Open grounding flags (made-up imports or calls) count as a failing check. A checker error counts as none.
+  let flags = [];
+  try {
+    flags = recheckFlags(root);
+  } catch {
+    flags = [];
+  }
+  if (!cfg.checks.length && !flags.length) return;
 
   const sid = String(input.session_id || 'default').replace(/[^\w-]/g, '_').slice(0, 80);
   const file = path.join(stateDir(root), 'sessions', `${sid}.json`);
@@ -23,11 +32,17 @@ await runHook('done-gate', async (input, root) => {
   const fingerprint = workFingerprint(root);
 
   // Nothing changed since the session started, or since the last green run: nothing to check.
-  if (st.startFingerprint && fingerprint === st.startFingerprint && !st.failedOnce) return;
-  if (!st.startFingerprint && !dirty.length && st.startHead && head === st.startHead) return;
-  if (st.greenAt === fingerprint) return;
+  if (!flags.length) {
+    if (st.startFingerprint && fingerprint === st.startFingerprint && !st.failedOnce) return;
+    if (!st.startFingerprint && !dirty.length && st.startHead && head === st.startHead) return;
+    if (st.greenAt === fingerprint) return;
+  }
 
-  const { ok, results } = await runChecks(cfg.checks, { cwd: root, timeoutSec: cfg.doneGate.checkTimeoutSec });
+  let { ok, results } = cfg.checks.length ? await runChecks(cfg.checks, { cwd: root, timeoutSec: cfg.doneGate.checkTimeoutSec }) : { ok: true, results: [] };
+  if (flags.length) {
+    ok = false;
+    results = [...results, flagsCheckResult(flags)];
+  }
   if (!ok) {
     st.strikes = (st.strikes || 0) + 1;
     st.failedOnce = true;

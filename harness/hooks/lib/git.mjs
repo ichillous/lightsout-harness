@@ -45,7 +45,7 @@ export function dirtyFiles(root) {
     .split('\n')
     .filter(Boolean)
     .map((l) => l.slice(3).replace(/^"|"$/g, ''))
-    .filter((f) => !f.startsWith('.lightsout/state/') && !f.startsWith('.lightsout/runs/') && !f.startsWith('.lightsout/backups/') && f !== '.lightsout/graph.json');
+    .filter((f) => !f.startsWith('.lightsout/state/') && !f.startsWith('.lightsout/runs/') && !f.startsWith('.lightsout/backups/') && !f.startsWith('.lightsout/secrets/') && f !== '.lightsout/graph.json');
 }
 
 export function originUrl(root) {

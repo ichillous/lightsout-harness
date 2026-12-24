@@ -32,5 +32,16 @@ one-time hookup in the owner portal (keys, scanners, printers, EDI partners).
    `demo machine-shop` (reference ERP in `examples/machine-shop/`, scripted day over
    stdio MCP, all blueprint acceptance tests). Not yet verified: a real
    `demo machine-shop --build` run with Claude (needs a paid Claude call).
-4. Day 6: Owner portal (keys, devices, data import).
-5. Day 7: Polish, public demo video, README story.
+4. Day 5+: Code graph in Neo4j (installed by default, synced on every edit, read by the hooks) and a
+   live dashboard for the owner (map, hot spots, tests, build progress, lessons). Done: `graph up`,
+   `dashboard`, the `lightsout-neo4j` skill. Not yet verified against a real Neo4j server (tests use a
+   fake Query API). See [neo4j.md](neo4j.md).
+   Grounding for an AI-only workflow: the file's real map before every edit, a check for made-up
+   imports and calls after it, the done gate failing on open flags, and `graph bench`. Done. Measured
+   against a fake Neo4j and synthetic repos; real hallucination rates not measured yet.
+5. Day 6: Owner portal (keys, devices, data import). Done: `/portal` in the reference ERP and the `erp`
+   blueprint (sign-in, Connections, Devices, Network, EDI partners, Import, Activity) and the MCP
+   `connection_status` tool. Not verified live: UPS calls (adapter off unless `ERP_CARRIER_LIVE=1`), real
+   print jobs to printers (only test labels), email, accounting and EDI exchange (settings are saved only),
+   and reading screenshots (queued for Claude on the owner's computer).
+6. Day 7: Polish, public demo video, README story.

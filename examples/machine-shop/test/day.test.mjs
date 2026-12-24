@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runDemo } from '../demo/run-demo.mjs';
-import { startApp, stopChild, alive } from '../demo/processes.mjs';
+import { startApp, stopChild, hasExited } from '../demo/processes.mjs';
 import { connectMcp } from '../demo/mcp-client.mjs';
 import { loadConfig } from '../app/config.mjs';
 import { openStore } from '../app/store.mjs';
@@ -35,7 +35,7 @@ test('day: the scripted day runs over stdio MCP against the real app, then every
     const r = await runDemo({ dir, log: (l) => lines.push(l) });
     assert.equal(r.ok, true, r.error);
     const out = lines.join('\n');
-    assert.match(out, /connected \(10 tools\)/);
+    assert.match(out, /connected \(11 tools\)/);
     assert.match(out, /07:00 {2}What's late\? 3 things: PO-1001/);
     assert.match(out, /All of it went to QA-HOLD/);
     assert.match(out, /Tried to receive PO-1001 again: refused .* Nothing changed\./);
@@ -48,8 +48,7 @@ test('day: the scripted day runs over stdio MCP against the real app, then every
     assert.doesNotMatch(out, /[0-9a-f]{48}/, 'the run token is never printed');
 
     // Both processes are gone (the same check works on Windows).
-    assert.equal(alive(r.pids.app), false);
-    assert.equal(alive(r.pids.mcp), false);
+    assert.deepEqual(r.exited, { app: true, mcp: true });
 
     // The books balance, and the audit log says who did what and why.
     const store = openStore({ file: path.join(dir, 'data', 'erp.json') });
@@ -75,7 +74,7 @@ test('day: Claude over MCP gets tool errors it can fix, and the app enforces the
   let mcp;
   try {
     mcp = await connectMcp({ server: path.join('ops', 'mcp', 'server.mjs'), cwd: dir, env: { OPS_ADAPTER: 'http', OPS_API_URL: `${app.url}/api`, OPS_API_TOKEN: 'test-token-1234567890' } });
-    assert.equal(mcp.tools.length, 10);
+    assert.equal(mcp.tools.length, 11);
     const noReason = await mcp.call('ship_order', { so: 'SO-5002' });
     assert.equal(noReason.ok, false);
     assert.match(noReason.text, /needs a "reason"/);
@@ -104,8 +103,8 @@ test('processes: stopChild ends a polite child by closing stdin, and kills one t
   const stubborn = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
   assert.deepEqual(await stopChild(polite), { forced: false });
   assert.deepEqual(await stopChild(stubborn, { graceMs: 500 }), { forced: true });
-  assert.equal(alive(polite.pid), false);
-  assert.equal(alive(stubborn.pid), false);
+  assert.equal(hasExited(polite), true);
+  assert.equal(hasExited(stubborn), true);
   assert.deepEqual(await stopChild(stubborn), { forced: false }, 'stopping a stopped child is a no-op');
 });
 
@@ -115,7 +114,7 @@ test('processes: the app stops on its own when the parent closes its stdin', asy
     const app = await startApp({ cwd: dir, env: { ERP_DATA: path.join(dir, 'data', 'erp.json') } });
     assert.equal((await fetch(`${app.url}/api/health`)).status, 200);
     assert.deepEqual(await stopChild(app.child), { forced: false });
-    assert.equal(alive(app.child.pid), false);
+    assert.equal(hasExited(app.child), true);
   } finally {
     rm(dir);
   }

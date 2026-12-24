@@ -168,10 +168,10 @@ test('T-core-2 T-audit-4 a failed write leaves no partial rows and no audit entr
 test('T-core-3 the MCP smoke check passes, and ops/mcp is the template unchanged', () => {
   const tpl = path.join(HERE, '..', '..', 'harness', 'templates', 'mcp-ops');
   const server = path.join(HERE, 'ops', 'mcp', 'server.mjs');
-  const tools = 'list_items,get_stock,receive_po,create_work_order,move_work_order,create_sales_order,ship_order,print_labels,whats_late,search_audit';
+  const tools = 'list_items,get_stock,receive_po,create_work_order,move_work_order,create_sales_order,ship_order,print_labels,whats_late,search_audit,connection_status';
   const r = spawnSync(process.execPath, [path.join(HERE, 'ops', 'mcp', 'smoke.mjs'), server, '--expect', tools], { encoding: 'utf8', timeout: 30000, windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /mcp-smoke: ok \(10 tools/);
+  assert.match(r.stdout, /mcp-smoke: ok \(11 tools/);
   if (fs.existsSync(tpl)) for (const f of fs.readdirSync(tpl)) assert.equal(fs.readFileSync(path.join(HERE, 'ops', 'mcp', f), 'utf8'), fs.readFileSync(path.join(tpl, f), 'utf8'), f);
 });
 

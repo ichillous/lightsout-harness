@@ -1,5 +1,5 @@
 // Adapters connect the MCP tools to the app. One method per tool:
-//   reads:  listItems(input), getStock(input), whatsLate(input), searchAudit(input)
+//   reads:  listItems(input), getStock(input), whatsLate(input), searchAudit(input), connectionStatus()
 //   writes: receivePo(input, ctx), createWorkOrder(input, ctx), moveWorkOrder(input, ctx),
 //           createSalesOrder(input, ctx), shipOrder(input, ctx), printLabels(input, ctx)
 // ctx = { tool, reason, actor, requestId }. A write must save its audit entry (with ctx.reason)
@@ -66,6 +66,7 @@ export function createHttpAdapter({ baseUrl = 'http://localhost:3000/api', token
     getStock: (i) => request('GET', '/stock', { query: i }),
     whatsLate: (i) => request('GET', '/reports/late', { query: i }),
     searchAudit: (i) => request('GET', '/audit', { query: i }),
+    connectionStatus: () => request('GET', '/connections/status'),
     receivePo: ({ po, ...rest }, ctx) => request('POST', `/purchase-orders/${seg(po)}/receipts`, { body: withReason(rest, ctx), ctx }),
     createWorkOrder: (i, ctx) => request('POST', '/work-orders', { body: withReason(i, ctx), ctx }),
     moveWorkOrder: ({ wo, ...rest }, ctx) => request('POST', `/work-orders/${seg(wo)}/moves`, { body: withReason(rest, ctx), ctx }),
@@ -313,6 +314,11 @@ export function createMemoryAdapter(seed = demoSeed(), { now = () => new Date().
         .reverse()
         .slice(0, limit);
       return { count: rows.length, entries: rows };
+    },
+
+    connectionStatus() {
+      // The demo plant has no owner portal, so nothing is hooked up.
+      return { carriers: { UPS: 'not hooked up', FedEx: 'not hooked up' }, email: 'not hooked up', accounting: 'not hooked up', printers: {}, ediPartners: { total: 0, certified: 0 }, note: 'Demo plant in memory: there is no owner portal, so nothing is hooked up.' };
     }
   };
 }

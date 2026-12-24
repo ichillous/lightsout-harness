@@ -10,7 +10,8 @@ You decide and act. Nobody approves the plan. The only things that stop you are 
 ## 1. Read before you think
 - `.lightsout/config.json`: checks, caps, ship mode, base branch.
 - `CLAUDE.md` and the lessons in `.lightsout/lessons.md` whose tags match the folders in play.
-- The 4D context block that the hooks put next to the prompt (graph slice, lessons, recent commits).
+- The 4D context block that the hooks put next to the prompt (graph slice with callers, blast radius and covering tests, lessons, recent commits).
+- Big repo and the session note says "Neo4j: off"? Follow the `lightsout-neo4j` skill first: it sets up the code graph in Neo4j and the live dashboard, with no questions.
 
 ## 2. Turn the request into a spec
 - A pasted ticket (Jira, Linear, GitHub, Bitbucket) or a plain idea becomes: goal, acceptance criteria, out of scope.
@@ -20,16 +21,20 @@ You decide and act. Nobody approves the plan. The only things that stop you are 
 ## 3. Plan (Opus)
 Ask the `lightsout-architect` subagent to write the plan, unless a plan file was already given to you. The plan lists acceptance tests first.
 
-## 4. Build (Sonnet), test first
+## 4. Build (Sonnet), test first, grounded in the graph
+- Query the graph before you write: read the `[lightsout grounding]` note on each edit (what the file defines, who uses it, its tests), and look up any name from another file with `npx lightsout-harness context "<name>"` before you import or call it. Never invent an import, a package or a function.
+- Fix every `[lightsout grounding check]` flag (made-up import, package, export or call) right away. A round is not done while any flag is open: the done gate and the run loop both fail on them.
 - One `lightsout-builder` subagent per task. Run independent tasks in parallel, each in its own git worktree when they would touch the same working tree.
 - Use the `lightsout-scout` subagent (Haiku) for searching and for running test suites.
 
 ## 5. Check
-- Run every check in `.lightsout/config.json`. All must pass.
+- Before changing a file many others import, check its blast radius (`npx lightsout-harness context "<file or symbol>"`) and run the tests it lists.
+- Run every check in `.lightsout/config.json`. All must pass, and no grounding flag may be open.
 - Then ask the `lightsout-reviewer` subagent to review the diff. Fix every blocker and major finding, and run the checks again.
 - Strike rules: a failure that survives 2 tries goes to `lightsout-architect`; one that survives 3 goes to `lightsout-oracle` (Fable), which must come back with a regression test.
 
 ## 6. Ship
+- Put the dashboard address in your summary when one is running (`.lightsout/state/dashboard.json` has it, or run `npx lightsout-harness dashboard --background`).
 Use the `lightsout-ship` skill with the ship mode from the config.
 
 ## 7. Learn

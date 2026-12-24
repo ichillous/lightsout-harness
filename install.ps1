@@ -2,7 +2,7 @@
 #
 #   irm https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.ps1 | iex
 #
-# With options, for example the extras (Graphify and Neo4j):
+# With options, for example the extra (Graphify; Neo4j is part of the default setup):
 #
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/ichillous/lightsout-harness/main/install.ps1))) -Full
 #
