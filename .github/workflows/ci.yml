@@ -1,9 +1,12 @@
 name: CI
 
+# A push to a branch with an open pull request would otherwise run every job twice.
+# That is 6 macOS jobs, and GitHub Free runs 5 macOS jobs at a time and cancels the rest.
 on:
   push:
-    branches: [main, 'claude/**', 'lightsout/**']
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
