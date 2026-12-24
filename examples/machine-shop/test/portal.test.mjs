@@ -381,6 +381,9 @@ test('T-portal-5 portal: CSV import: preview, mapping, dry run changes nothing, 
       served++;
       if (!finished) servedDuring++;
       await r.text();
+      // Pace the checks. A tight loop opens thousands of sockets in a few seconds,
+      // and Windows on Node 18 starts refusing them ("fetch failed").
+      await new Promise((done) => setTimeout(done, 15));
     }
     assert.equal((await applying).status, 303);
     assert.ok(servedDuring >= 1, `the app answered ${served} request(s) while the import ran`);
