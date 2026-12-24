@@ -46,7 +46,13 @@
       "registry-1.docker.io",
       "dist.neo4j.org",
       "debian.neo4j.com",
-      "yum.neo4j.com"
+      "yum.neo4j.com",
+      "claude.ai",
+      "api.anthropic.com",
+      "astral.sh",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "raw.githubusercontent.com"
     ]
   }
 }
