@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.3.0 (unreleased)
+
+- **Ready for Claude's plugin directory.** Passes `claude plugin validate . --profile directory --strict`.
+  - Adds a listing icon (`.claude-plugin/icon.png`, 512 px), plus documentation, support and privacy links in `plugin.json`.
+  - Declares every host the plugin reaches under `network.hosts`.
+  - Adds `PRIVACY.md`.
+- **The npx command moved from `bin/` to `cli/`.** The plugin directory won't install a plugin with a top-level `bin/` folder on claude.ai and in Cowork. `npx lightsout-harness` works the same.
+- **The plugin install is now the first way in the README.** A new section says what the plugin runs and which hosts it connects to.
+- `CLAUDE.md` for working on this repo moved to `.claude/CLAUDE.md`, because a `CLAUDE.md` at a plugin's root is never loaded.
+- `.gitattributes` no longer rewrites line endings, because the directory refuses attributes that rewrite files. CI checks files out with LF endings instead.
+
+## 0.2.0
 
 - **Owner portal** at `/portal` in the reference ERP and in the `erp` blueprint (`references/portal.md`, tests `T-portal-1` to `T-portal-7`), so `run --blueprint erp` builds it too. Owner password set from the terminal (`npm run owner-password`, scrypt), rate-limited sign-in, HttpOnly SameSite=Strict session cookie (Secure over https), CSRF on every form, strict CSP. Sections: Connections (UPS, FedEx, email, accounting keys, AES-256-GCM at rest, last 4 only), Devices (printer test to the printer or to a file, scanner test), Network (address, LAN, MCP check), EDI partners (needs certification until confirmed), Import (CSV preview, mapping, dry run, apply without stopping the app; screenshots queued for Claude), Activity (audit log, read only). Same design tokens as the dashboard, WCAG AA, keyboard navigable, phone menu.
 - MCP ops server: 11th tool `connection_status` (yes/no per hookup, never keys or settings), `GET /connections/status`.

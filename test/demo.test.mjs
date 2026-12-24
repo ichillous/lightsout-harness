@@ -125,7 +125,7 @@ test('demo --build through the real factory loop (a fake claude, no network): th
 });
 
 test('demo CLI: listed in help, "demo list" names the demos, bad flags exit 3', () => {
-  const cli = path.join(ROOT, 'bin', 'lightsout-harness.js');
+  const cli = path.join(ROOT, 'cli', 'lightsout-harness.js');
   const help = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
   assert.match(help.stdout, /demo machine-shop \[--serve\]/);
   assert.match(help.stdout, /demo machine-shop --build/);

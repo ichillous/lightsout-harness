@@ -1,7 +1,7 @@
 {
   "name": "lightsout-harness",
   "displayName": "Lights-out Harness",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A lights-out software factory for Claude Code: 4D context (code graph, lessons, git history), a done gate, secret guards and model-split subagents, with no human approval steps.",
   "author": {
     "name": "Isiah Chillous",
@@ -10,6 +10,10 @@
   "homepage": "https://github.com/ichillous/lightsout-harness",
   "repository": "https://github.com/ichillous/lightsout-harness",
   "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/ichillous/lightsout-harness#readme",
+  "supportUrl": "https://github.com/ichillous/lightsout-harness/issues",
+  "privacyPolicyUrl": "https://github.com/ichillous/lightsout-harness/blob/main/PRIVACY.md",
   "keywords": [
     "dark-factory",
     "lights-out",
@@ -30,5 +34,19 @@
     "./harness/agents/lightsout-lesson-reviewer.md",
     "./harness/agents/lightsout-oracle.md"
   ],
-  "hooks": "./harness/plugin-hooks.json"
+  "hooks": "./harness/plugin-hooks.json",
+  "network": {
+    "hosts": [
+      "127.0.0.1",
+      "localhost",
+      "github.com",
+      "api.github.com",
+      "api.bitbucket.org",
+      "registry.npmjs.org",
+      "registry-1.docker.io",
+      "dist.neo4j.org",
+      "debian.neo4j.com",
+      "yum.neo4j.com"
+    ]
+  }
 }
