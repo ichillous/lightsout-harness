@@ -161,7 +161,7 @@ if [ "$DRY" != "1" ]; then node_ok || die "Node.js didn't install. Open a new te
 
 # 4. Hand over to `lightsout-harness setup`.
 if [ -n "${LIGHTSOUT_LOCAL:-}" ]; then
-  CMD=(node "$LIGHTSOUT_LOCAL/bin/lightsout-harness.js" setup "$@")
+  CMD=(node "$LIGHTSOUT_LOCAL/cli/lightsout-harness.js" setup "$@")
 else
   # Straight from the GitHub repo, never "whatever has this name on npm".
   PKG="${LIGHTSOUT_PACKAGE:-github:ichillous/lightsout-harness}"

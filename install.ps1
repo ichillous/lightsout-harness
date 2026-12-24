@@ -85,7 +85,7 @@ function Invoke-LightsoutSetup {
 
     if ($env:LIGHTSOUT_LOCAL) {
       $exe = 'node'
-      $cmdArgs = @((Join-Path $env:LIGHTSOUT_LOCAL 'bin\lightsout-harness.js')) + $setupArgs
+      $cmdArgs = @((Join-Path $env:LIGHTSOUT_LOCAL 'cli\lightsout-harness.js')) + $setupArgs
     } else {
       # Straight from the GitHub repo, never "whatever has this name on npm".
       $pkg = if ($env:LIGHTSOUT_PACKAGE) { $env:LIGHTSOUT_PACKAGE } else { 'github:ichillous/lightsout-harness' }

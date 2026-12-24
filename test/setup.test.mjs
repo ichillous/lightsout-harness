@@ -128,7 +128,7 @@ test('cli parses setup flags', () => {
 test('setup --dry-run plans without installing, then previews init in a repo', () => {
   const dir = makeRepo({ 'package.json': JSON.stringify({ name: 'x', scripts: { test: 'node -e 0' } }) });
   try {
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'lightsout-harness.js'), 'setup', '--dry-run', '--full', '--no-sign-in'], { cwd: dir, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'cli', 'lightsout-harness.js'), 'setup', '--dry-run', '--full', '--no-sign-in'], { cwd: dir, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /dry run, nothing is installed/);
     for (const name of ['Git', 'Claude Code', 'GitHub CLI', 'uv', 'Graphify', 'Neo4j']) assert.ok(r.stdout.includes(name), name);
@@ -140,7 +140,7 @@ test('setup --dry-run plans without installing, then previews init in a repo', (
 });
 
 test('setup rejects an unknown profile', () => {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'lightsout-harness.js'), 'setup', '--profile', 'huge', '--dry-run'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'cli', 'lightsout-harness.js'), 'setup', '--profile', 'huge', '--dry-run'], { encoding: 'utf8' });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /--profile must be one of: core, full/);
 });

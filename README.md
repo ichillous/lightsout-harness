@@ -2,7 +2,22 @@
 
 **A lights-out software factory for Claude Code.** One command sets up your computer and your repo. One more builds what you ask for, with no person in the loop.
 
-## Start here (no tech skills needed)
+## Install it in Claude Code (fastest)
+
+Already have Claude Code? Type these two lines inside it:
+
+```
+/plugin marketplace add ichillous/lightsout-harness
+/plugin install lightsout-harness@lightsout
+```
+
+That's it. The hooks, subagents and skills now work in every repo you open. Nothing else to install.
+
+Want the setup committed to one repo, so your whole team gets it? Also run `npx lightsout-harness init` in that repo. If both are installed, the plugin's hooks step aside in repos that have the `init` setup, so nothing runs twice.
+
+## New computer? Set everything up (no tech skills needed)
+
+Use this when the computer doesn't have Claude Code, Node.js or Git yet.
 
 **1. Copy one line, paste it, press Enter.**
 
@@ -352,16 +367,17 @@ The context hook loads only the lessons whose folder tags match the files in pla
 
 ---
 
-## Also a Claude Code plugin
+## What the plugin runs and connects to
 
-The repo is also a plugin marketplace. Inside Claude Code:
+Everything runs on your own computer. The plugin sends nothing to its author and collects no data. See [PRIVACY.md](PRIVACY.md).
 
-```
-/plugin marketplace add ichillous/lightsout-harness
-/plugin install lightsout-harness@lightsout
-```
+- **Hooks** run `node` on files in this plugin (`harness/hooks/`) at session start, on each prompt, before and after each edit, and when Claude says it's done. They read your repo, write state to `.lightsout/` in it, and run your project's own checks (like `npm test`). They talk only to Neo4j on your computer (`127.0.0.1` or `localhost`), and fall back to `.lightsout/graph.json` when Neo4j isn't running.
+- **The guard hook** blocks reads of `.env` files, keys and certificates, and blocks commands that print secrets or force-push over your work.
+- **Skills** tell Claude how to run the factory, curate lessons, set up Neo4j and ship. When you ask Claude to ship, it uses your own `gh` sign-in or `GH_TOKEN` to open a pull request on `github.com` / `api.github.com`, or your `BITBUCKET_TOKEN` for `api.bitbucket.org` or your own Bitbucket server. Tokens are only sent to that host.
+- **Neo4j setup** (the `lightsout-neo4j` skill and `npx lightsout-harness setup`) may download Neo4j Community Edition (GPL v3) from Docker Hub (`registry-1.docker.io`), Neo4j's own servers (`dist.neo4j.org`, `debian.neo4j.com`, `yum.neo4j.com`) or Homebrew. Its password is random, stored only in `.lightsout/secrets/neo4j.json`, and never printed.
+- **The npx tool** (`npx lightsout-harness ...`) comes from `registry.npmjs.org`. It has no dependencies.
 
-The plugin brings the hooks, subagents and skills to every repo. Use `npx lightsout-harness init` when you want the setup committed to one repo for the whole team. If both are installed, the plugin's hooks step aside in repos that have the `init` setup, so nothing runs twice.
+These hosts are also listed under `network.hosts` in `.claude-plugin/plugin.json`.
 
 ---
 

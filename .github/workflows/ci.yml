@@ -18,6 +18,10 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [18, 20, 22]
     steps:
+      # Check out files with LF endings on every OS. The repo has no eol rules in
+      # .gitattributes, because Anthropic's plugin directory refuses attributes that rewrite files.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -30,7 +34,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          CLI="$PWD/bin/lightsout-harness.js"
+          CLI="$PWD/cli/lightsout-harness.js"
           DIR="$(mktemp -d)"
           cd "$DIR"
           git init -q

@@ -226,7 +226,7 @@ export async function startDashboard({ root, cfg, port, pollMs = 1000, idleMinut
 export async function ensureDashboard(root, { binPath, idleMinutes = 720, waitMs = 5000 } = {}) {
   const cur = runningDashboard(root);
   if (cur) return cur.url;
-  const bin = binPath || path.join(PKG, 'bin', 'lightsout-harness.js');
+  const bin = binPath || path.join(PKG, 'cli', 'lightsout-harness.js');
   try {
     const child = spawn(process.execPath, [bin, 'dashboard', '--idle-minutes', String(idleMinutes)], { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
