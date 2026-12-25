@@ -375,6 +375,9 @@ Everything runs on your own computer. The plugin sends nothing to its author and
 - **The guard hook** blocks reads of `.env` files, keys and certificates, and blocks commands that print secrets or force-push over your work.
 - **Skills** tell Claude how to run the factory, curate lessons, set up Neo4j and ship. When you ask Claude to ship, it uses your own `gh` sign-in or `GH_TOKEN` to open a pull request on `github.com` / `api.github.com`, or your `BITBUCKET_TOKEN` for `api.bitbucket.org` or your own Bitbucket server. Tokens are only sent to that host.
 - **Neo4j setup** (the `lightsout-neo4j` skill and `npx lightsout-harness setup`) may download Neo4j Community Edition (GPL v3) from Docker Hub (`registry-1.docker.io`), Neo4j's own servers (`dist.neo4j.org`, `debian.neo4j.com`, `yum.neo4j.com`) or Homebrew. Its password is random, stored only in `.lightsout/secrets/neo4j.json`, and never printed.
+- **Computer setup** (`npx lightsout-harness setup`) installs only the tools that are missing: Git, Claude Code (from `claude.ai`), the GitHub CLI and Neo4j. With `--full` it adds uv (from `astral.sh`) and Graphify (from `pypi.org` / `files.pythonhosted.org`). On a Mac it may first install Homebrew (from `raw.githubusercontent.com`). Package managers (Homebrew, winget, apt, dnf, pacman, zypper) download from their own usual servers.
+- **`npx lightsout-harness run`** drives Claude through Claude Code or the Claude Agent SDK, which talks to `api.anthropic.com` with your own Claude sign-in, the same as using Claude Code yourself.
+- **The dashboard** (`npx lightsout-harness dashboard`) serves a page only on `127.0.0.1`, and only answers requests addressed to that host.
 - **The npx tool** (`npx lightsout-harness ...`) comes from `registry.npmjs.org`. It has no dependencies.
 
 These hosts are also listed under `network.hosts` in `.claude-plugin/plugin.json`.

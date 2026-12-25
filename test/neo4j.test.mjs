@@ -41,6 +41,17 @@ test('client: Basic auth, rows as objects, errors by kind, and the password neve
   } finally {
     await slow.close();
   }
+  // Headers arrive, then the body stalls: still a timeout, not a hang.
+  const stallFetch = async (_url, { signal }) => ({
+    status: 200,
+    text: () => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }))
+  });
+  const neverFetch = async () => ({ status: 200, text: () => new Promise(() => {}) });
+  for (const fetchImpl of [stallFetch, neverFetch]) {
+    const t0 = Date.now();
+    await assert.rejects(createClient({ url: 'http://127.0.0.1:1', password: PW, timeoutMs: 100, fetchImpl }).ping(), (e) => e.kind === 'timeout');
+    assert.ok(Date.now() - t0 < 2000, 'a stalled body times out on time');
+  }
   // Nothing listens there: 'down' (or 'timeout' where the OS retries the connection, as Windows does).
   await assert.rejects(createClient({ url: 'http://127.0.0.1:9', password: PW, timeoutMs: 3000 }).ping(), (e) => ['down', 'timeout'].includes(e.kind) && !e.message.includes(PW));
 });
