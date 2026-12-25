@@ -104,16 +104,25 @@ export function createClient({ url, user = 'neo4j', password, database = 'neo4j'
         signal: ac.signal
       });
     } catch (err) {
+      clearTimeout(timer);
       if (ac.signal.aborted) throw new Neo4jError(`Neo4j did not answer within ${ms} ms.`, { kind: 'timeout' });
       throw new Neo4jError(`Neo4j is not reachable at ${base} (${err && err.cause && err.cause.code ? err.cause.code : 'no connection'}).`, { kind: 'down' });
-    } finally {
-      clearTimeout(timer);
     }
+    // Keep the timer running until the whole body is read: a server can send its headers
+    // and then stall, and the hooks rely on this timeout to fail open.
     let text = '';
     try {
-      text = await res.text();
+      const stalled = new Promise((_, reject) => {
+        if (ac.signal.aborted) reject(new Error('aborted'));
+        ac.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+      stalled.catch(() => {});
+      text = await Promise.race([res.text(), stalled]);
     } catch {
+      if (ac.signal.aborted) throw new Neo4jError(`Neo4j did not answer within ${ms} ms.`, { kind: 'timeout' });
       text = '';
+    } finally {
+      clearTimeout(timer);
     }
     if (res.status === 401 || res.status === 403) throw new Neo4jError('Neo4j refused the saved password. Run: npx lightsout-harness graph up', { kind: 'auth', status: res.status, code: 'Neo.ClientError.Security.Unauthorized' });
     let json = null;
