@@ -356,3 +356,13 @@ The context hook loads only the lessons whose folder tags match the files in pla
 | `dashboard [--port n] [--background]` | The live dashboard on 127.0.0.1. |
 | `context "<prompt>"` | Show the 4D context a prompt would get. |
 | `lessons prune` | Tidy the lessons file. |
+
+## Where the build design comes from
+
+- Anthropic, Effective harnesses for long-running agents: a feature list where every feature starts failing, one feature per fresh session, progress notes and git as memory. https://anthropic.com/engineering/effective-harnesses-for-long-running-agents
+- Anthropic, Harness design for long-running apps: a separate evaluator that opens the running app, with hard pass rules. https://anthropic.com/engineering/harness-design-long-running-apps
+- OpenAI, Run long-horizon tasks with Codex: a plan any session can restart from, with checks after each milestone. https://developers.openai.com/blog/run-long-horizon-tasks-with-codex
+- Factory, Missions: a fresh worker per feature, git as the source of truth. https://factory.com/news/missions
+- Cognition, Multi-agents working: one writer at a time, reviewers with their own context. https://cognition.com/blog/multi-agents-working
+- ImpossibleBench: agents edit tests to pass, so the checks are locked and the builder can say it's blocked. https://arxiv.org/html/2510.20270v1
+- Claude Code hooks and headless mode. https://code.claude.com/docs/en/hooks and https://code.claude.com/docs/en/headless
