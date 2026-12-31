@@ -124,6 +124,20 @@ function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
+/** True when two paths name the same folder (Windows: case, slashes and 8.3 short names don't matter). */
+function samePath(a, b) {
+  const real = (p) => {
+    try {
+      return fs.realpathSync.native(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const x = path.resolve(real(a));
+  const y = path.resolve(real(b));
+  return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
 /** `lightsout-harness build --stop`: stop the app a finished build left running. */
 export function stopBuiltApp({ dir, log = console.log } = {}) {
   const root = repoRoot(dir || process.cwd());
@@ -156,7 +170,7 @@ export async function build(request, opts = {}) {
   const here = path.resolve(opts.cwd || process.cwd());
   const again = (args) => {
     const where = path.resolve(root || dir);
-    return where === here ? `${lh(where)} build${args}` : `${lh(here)} build${args} --dir "${where}"`;
+    return samePath(where, here) ? `${lh(where)} build${args}` : `${lh(here)} build${args} --dir "${where}"`;
   };
   const ownRepoWanted = opts.dir && root && path.resolve(root) !== fs.realpathSync(dir) && isEmptyProject(dir);
   const engineRoot = root && !ownRepoWanted ? root : dir;
@@ -355,7 +369,7 @@ export async function build(request, opts = {}) {
   const verify = async ({ feature = null, sinceSha = null, tampered = [] } = {}) => {
     const notes = [];
     const sections = [];
-    if (tampered.length) notes.push(`A session changed files the harness owns (${tampered.join(', ')}). The harness put them back.`);
+    if (tampered.length) notes.push(`A session changed files the harness owns (${tampered.map((t) => t.split(path.sep).join('/')).join(', ')}). The harness put them back.`);
     if (sinceSha) {
       const skips = countAddedSkips(git(root, ['diff', sinceSha, '--', '.', ':(exclude).lightsout']) || '');
       if (skips) notes.push(`The changes add ${plural(skips, 'skipped or disabled test')}. Remove the skips and make the tests pass.`);
