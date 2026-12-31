@@ -88,6 +88,7 @@ export function newState({ id, request, engine, branch, baseBranch, createdRepo 
     branch,
     baseBranch,
     createdRepo: !!createdRepo,
+    blueprint: null,
     current: null,
     totals: { usd: 0, sessions: 0, ms: 0 },
     sessions: [],

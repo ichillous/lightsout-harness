@@ -580,12 +580,13 @@
     if (max && value / max > 0.8) wrap.classList.add('warn');
     return wrap;
   }
-  function renderRun(r) {
+  // cmd: how to run the CLI in this repo, from the server (the repo launcher, the plugin's copy, or GitHub).
+  function renderRun(r, cmd) {
     const body = clear($('run-body'));
     const st = $('run-state');
     if (!r) {
       st.textContent = '';
-      body.appendChild(el('p', 'empty', 'No factory run yet. Start one with: npx lightsout-harness run "describe what to build"'));
+      body.appendChild(el('p', 'empty', `No factory run yet. Start one with: ${cmd || 'node .lightsout/bin/lightsout.mjs'} build "describe what to build"`));
       return;
     }
     const running = r.status === 'running' || (!r.outcome && r.status !== 'done');
@@ -686,7 +687,7 @@
       bars('hot-churn', d.hotspots.byChurn, 'churn', false);
       bars('hot-fanin', d.hotspots.byFanIn, 'fanIn', true);
       renderCoverage(d.coverage);
-      renderRun(d.run);
+      renderRun(d.run, d.cmd);
       renderLessons(d.lessons || []);
       renderActivity(d.activity || {});
       await loadMap();

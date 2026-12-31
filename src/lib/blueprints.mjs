@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toPosix } from '../../harness/hooks/lib/common.mjs';
+import { lh } from './launcher.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const BLUEPRINTS_DIR = path.join(PKG, 'harness', 'blueprints');
@@ -74,7 +75,7 @@ export function listBlueprints() {
 export function getBlueprint(name) {
   const all = listBlueprints();
   const bp = all.find((b) => b.name === String(name || '').toLowerCase());
-  if (!bp) throw Object.assign(new Error(`No blueprint named "${name}". Blueprints: ${all.map((b) => b.name).join(', ') || 'none'}. See them with: lightsout-harness blueprint list`), { exit: 3 });
+  if (!bp) throw Object.assign(new Error(`No blueprint named "${name}". Blueprints: ${all.map((b) => b.name).join(', ') || 'none'}. See them with: ${lh()} blueprint list`), { exit: 3 });
   return bp;
 }
 

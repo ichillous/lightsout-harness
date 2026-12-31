@@ -9,7 +9,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { makeRepo, cleanup, silent, DEMO_FILES, ROOT } from './helpers.mjs';
 import { init, repoSkill, VERSION } from '../src/init.mjs';
 import { restore } from '../src/restore.mjs';
-import { forRepo, PLUGIN_CMD, REPO_CMD, LAUNCHER, LAUNCHER_SH, LAUNCHER_CMD, HARNESS_STATE } from '../src/lib/launcher.mjs';
+import { forRepo, PLUGIN_CMD, REPO_CMD, LAUNCHER, LAUNCHER_SH, LAUNCHER_CMD, HARNESS_STATE, GITHUB_CMD, lightsoutCommand, lightsoutPrefix } from '../src/lib/launcher.mjs';
+import { formatFlags } from '../harness/hooks/lib/verify.mjs';
+import { createClient } from '../harness/hooks/lib/neo4j.mjs';
+import { recordPluginRoot, DEFAULT_CONFIG } from '../harness/hooks/lib/common.mjs';
+import { judge } from '../harness/hooks/lib/guard.mjs';
+import { helpText } from '../src/cli.mjs';
 
 const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
 const exists = (dir, rel) => fs.existsSync(path.join(dir, rel));
@@ -27,16 +32,26 @@ function walk(dir) {
   return out;
 }
 
-/** The shipped files this part of the harness owns. */
-function ownedFiles() {
-  const files = ['README.md', 'src/init.mjs', 'src/lib/blueprints.mjs', 'src/lib/launcher.mjs'].map((f) => path.join(ROOT, f));
-  for (const d of ['docs', 'harness/blueprints', 'harness/skills', '.claude-plugin']) files.push(...walk(path.join(ROOT, d)));
-  return files.filter((f) => /\.(md|mjs|js|json)$/.test(f));
+/** Every file the package ships (package.json "files"), plus docs/, except CHANGELOG.md (history). */
+function shippedFiles() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const out = [path.join(ROOT, 'package.json')];
+  for (const entry of [...pkg.files, 'docs/']) {
+    const abs = path.join(ROOT, entry);
+    if (!fs.existsSync(abs)) continue;
+    if (fs.statSync(abs).isDirectory()) out.push(...walk(abs).filter((f) => !f.split(path.sep).includes('node_modules') && !f.split(path.sep).includes('data')));
+    else out.push(abs);
+  }
+  return [...new Set(out)].filter((f) => path.basename(f) !== 'CHANGELOG.md' && !/\.(png|jpe?g|gif|ico|woff2?)$/i.test(f));
 }
 
-test('no shipped skill, blueprint, doc or init text calls bare `npx lightsout-harness`', () => {
+test('no shipped file tells anyone to run bare `npx lightsout-harness` (only CHANGELOG history may)', () => {
   const bad = [];
-  for (const f of ownedFiles()) {
+  const files = shippedFiles();
+  for (const must of ['src/cli.mjs', 'harness/hooks/lib/verify.mjs', 'harness/hooks/lib/neo4j.mjs', 'harness/dashboard/app.js', 'harness/neo4j/queries.cypher', 'PRIVACY.md', 'examples/machine-shop/ops/mcp/README.md']) {
+    assert.ok(files.includes(path.join(ROOT, must)), `${must} is checked`);
+  }
+  for (const f of files) {
     const lines = fs.readFileSync(f, 'utf8').split(/\r?\n/);
     lines.forEach((line, i) => {
       if (BARE_NPX.test(line) && !ABOUT_NPM.test(line)) bad.push(`${path.relative(ROOT, f)}:${i + 1}: ${line.trim()}`);
@@ -128,4 +143,119 @@ test('the launcher finds LIGHTSOUT_HOME first, then the newest Claude Code plugi
     cleanup(dir);
     cleanup(home);
   }
+});
+
+/** A folder that looks like a copy of lightsout-harness, whose CLI prints its version and arguments. */
+function fakeHarness(where, version) {
+  fs.mkdirSync(path.join(where, 'cli'), { recursive: true });
+  fs.writeFileSync(path.join(where, 'package.json'), JSON.stringify({ name: 'lightsout-harness', version }));
+  fs.writeFileSync(path.join(where, 'cli', 'lightsout-harness.js'), `console.log('fake ${version} ' + process.argv.slice(2).join(' '));\n`);
+}
+
+test('lightsoutCommand names what works: the repo launcher, else the plugin copy, else GitHub', () => {
+  const dir = makeRepo(DEMO_FILES);
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lightsout-plugin-')));
+  try {
+    const noPlugin = { PATH: process.env.PATH };
+    assert.equal(lightsoutCommand('graph up', { dir, env: noPlugin }), `${GITHUB_CMD} graph up`);
+    // A plugin root without the CLI in it is not used.
+    assert.equal(lightsoutCommand('doctor', { dir, env: { CLAUDE_PLUGIN_ROOT: home } }), `${GITHUB_CMD} doctor`);
+    fakeHarness(home, '1.0.0');
+    assert.equal(lightsoutCommand('doctor', { dir, env: { CLAUDE_PLUGIN_ROOT: home } }), `node "${path.join(home, 'cli', 'lightsout-harness.js')}" doctor`);
+    init({ cwd: dir, log: silent });
+    // The launcher wins, from the repo root and (as a relative path) from a folder inside it.
+    assert.equal(lightsoutCommand('graph up', { dir, env: { CLAUDE_PLUGIN_ROOT: home } }), `${REPO_CMD} graph up`);
+    fs.mkdirSync(path.join(dir, 'src', 'deep'), { recursive: true });
+    assert.equal(lightsoutPrefix({ dir: path.join(dir, 'src', 'deep'), env: noPlugin }), 'node ../../.lightsout/bin/lightsout.mjs');
+    // A hook's folder comes from CLAUDE_PROJECT_DIR when no folder is given.
+    assert.equal(lightsoutPrefix({ env: { CLAUDE_PROJECT_DIR: dir } }), REPO_CMD);
+    // What the hooks tell Claude.
+    assert.ok(formatFlags([{ file: 'a.js', line: 1, message: 'x', name: 'x' }], { root: dir }).includes(`\`${REPO_CMD} context "<name>"\``));
+    const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lightsout-bare-')));
+    try {
+      const prev = process.env.CLAUDE_PLUGIN_ROOT;
+      delete process.env.CLAUDE_PLUGIN_ROOT;
+      try {
+        assert.ok(formatFlags([{ file: 'a.js', line: 1, message: 'x', name: 'x' }], { root: other }).includes(`\`${GITHUB_CMD} context "<name>"\``));
+      } finally {
+        if (prev !== undefined) process.env.CLAUDE_PLUGIN_ROOT = prev;
+      }
+    } finally {
+      cleanup(other);
+    }
+  } finally {
+    cleanup(dir);
+    cleanup(home);
+  }
+});
+
+test('a refused Neo4j password says how to fix it with a command that works here', async () => {
+  const dir = makeRepo(DEMO_FILES);
+  try {
+    init({ cwd: dir, log: silent });
+    const fetchImpl = async () => new Response('', { status: 401 });
+    await assert.rejects(createClient({ url: 'http://127.0.0.1:7474', password: 'not-shown', fetchImpl, root: dir }).ping(), (e) => {
+      assert.equal(e.kind, 'auth');
+      assert.equal(e.message, `Neo4j refused the saved password. Run: ${REPO_CMD} graph up`);
+      assert.ok(!e.message.includes('not-shown'));
+      return true;
+    });
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('the plugin notes its copy for the launcher; init keeps that note; builders cannot edit the launcher', () => {
+  const dir = makeRepo(DEMO_FILES);
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lightsout-home-')));
+  try {
+    const plugin = path.join(home, 'plugin-copy');
+    fakeHarness(plugin, '7.0.0');
+    // No .lightsout/ yet: nothing is written in a repo that never used the harness.
+    assert.equal(recordPluginRoot(dir, { CLAUDE_PLUGIN_ROOT: plugin }), false);
+    assert.ok(!exists(dir, HARNESS_STATE));
+    init({ cwd: dir, log: silent });
+    assert.equal(recordPluginRoot(dir, { CLAUDE_PLUGIN_ROOT: plugin }), true);
+    assert.equal(recordPluginRoot(dir, { CLAUDE_PLUGIN_ROOT: plugin }), false, 'written once');
+    assert.equal(JSON.parse(read(dir, HARNESS_STATE)).plugin, plugin);
+    init({ cwd: dir, log: silent });
+    const st = JSON.parse(read(dir, HARNESS_STATE));
+    assert.equal(st.plugin, plugin);
+    assert.equal(st.root, path.resolve(ROOT));
+    // With the init copy gone, the launcher runs the plugin copy it was told about.
+    fs.writeFileSync(path.join(dir, HARNESS_STATE), JSON.stringify({ root: path.join(home, 'gone'), plugin }));
+    const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude') };
+    delete env.LIGHTSOUT_HOME;
+    delete env.CLAUDE_PLUGIN_ROOT;
+    const r = spawnSync(process.execPath, [LAUNCHER, 'doctor'], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(r.stdout.trim(), 'fake 7.0.0 doctor', r.stderr);
+    // The session-start hook does it too, even where the plugin steps aside for the repo's own hooks.
+    fs.writeFileSync(path.join(dir, HARNESS_STATE), JSON.stringify({ root: path.resolve(ROOT) }));
+    const hook = spawnSync(process.execPath, [path.join(ROOT, 'harness', 'hooks', 'session-start.mjs')], { cwd: dir, input: JSON.stringify({ cwd: dir }), env: { ...env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: dir }, encoding: 'utf8' });
+    assert.equal(hook.status, 0);
+    assert.equal(JSON.parse(read(dir, HARNESS_STATE)).plugin, plugin);
+    // The launcher is a factory file: a build or run session cannot rewrite it.
+    assert.ok(DEFAULT_CONFIG.protect.includes('.lightsout/bin/'));
+    assert.equal(judge('Write', { file_path: path.join(dir, LAUNCHER) }, { runMode: true }).decision, 'deny');
+    assert.equal(judge('Write', { file_path: path.join(dir, LAUNCHER) }, { runMode: false }).decision, 'allow');
+  } finally {
+    cleanup(dir);
+    cleanup(home);
+  }
+});
+
+test('help and blueprint list: every command in the form that works, names lined up', () => {
+  const help = helpText('node .lightsout/bin/lightsout.mjs');
+  assert.ok(!BARE_NPX.test(help));
+  assert.match(help, /^ {2}node \.lightsout\/bin\/lightsout\.mjs build "<what to build>" \[options\]$/m);
+  // The second line of a two-line description still starts under the first.
+  const lines = help.split('\n');
+  const up = lines.findIndex((l) => l.includes(' graph up ') && l.includes('Start this repo'));
+  assert.equal(lines[up + 1].search(/\S/), lines[up].indexOf('Start this repo'));
+  const out = execFileSync(process.execPath, [path.join(ROOT, 'cli', 'lightsout-harness.js'), 'blueprint', 'list'], { encoding: 'utf8' });
+  const rows = out.split('\n').filter((l) => /^[a-z][a-z-]+ {2,}\S/.test(l));
+  assert.ok(rows.length >= 4, out);
+  const starts = new Set(rows.map((l) => l.search(/ {2}\S/) + 2));
+  assert.equal(starts.size, 1, `titles line up:\n${out}`);
+  assert.ok(rows.some((l) => l.startsWith('ops-dashboard  ')));
 });

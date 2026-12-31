@@ -22,6 +22,8 @@ async function askGuard(options, tool_name, tool_input) {
 }
 
 export async function* query({ prompt, options = {} }) {
+  // Real Claude Code refuses to start inside another session when it inherits CLAUDECODE. So does this.
+  if (options.env && options.env.CLAUDECODE) throw new Error('Claude Code process exited with code 1: Claude Code cannot be launched inside another Claude Code session.');
   const cwd = options.cwd;
   const scenario = process.env.FAKE_SCENARIO || 'green';
   const callsFile = path.join(cwd, '.lightsout', 'state', 'fake-sdk-calls.json');
@@ -46,7 +48,7 @@ export async function* query({ prompt, options = {} }) {
       config: await askGuard(options, 'Write', { file_path: path.join(cwd, '.lightsout', 'config.json') }),
       test: await askGuard(options, 'Bash', { command: 'npm test' })
     },
-    env: { LIGHTSOUT_RUN: options.env && options.env.LIGHTSOUT_RUN, SECRET_TOKEN: (options.env && options.env.SECRET_TOKEN) ?? null, PATH: !!(options.env && Object.keys(options.env).some((k) => k.toUpperCase() === 'PATH' && options.env[k])) }
+    env: { LIGHTSOUT_RUN: options.env && options.env.LIGHTSOUT_RUN, SECRET_TOKEN: (options.env && options.env.SECRET_TOKEN) ?? null, CLAUDECODE: (options.env && options.env.CLAUDECODE) ?? null, PATH: !!(options.env && Object.keys(options.env).some((k) => k.toUpperCase() === 'PATH' && options.env[k])) }
   });
   fs.writeFileSync(callsFile, JSON.stringify(calls, null, 2));
   const buildCalls = calls.filter((c) => c.stage === 'build').length;

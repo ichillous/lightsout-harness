@@ -20,7 +20,7 @@ import { scrubEnv } from './lib/env.mjs';
 import { stamp } from './lib/backup.mjs';
 import { mergeSettings } from './lib/merge.mjs';
 import { harnessAgents } from './lib/sdk-engine.mjs';
-import { getBlueprint, repoSkillPath, REPO_SMOKE } from './lib/blueprints.mjs';
+import { getBlueprint, pickBlueprint, repoSkillPath, REPO_SMOKE } from './lib/blueprints.mjs';
 import { init, VERSION } from './init.mjs';
 import { EXIT, pickEngine, resolveClaude, claudeAvailable, claudeFeatures, snapshotProtected, restoreTampered, acquireLock, addOpsServer } from './run.mjs';
 import { ensureDashboard } from './dashboard.mjs';
@@ -49,6 +49,7 @@ import { startApp, waitHealthy, appLog, runAcceptance, scriptParses, freePort, s
 import { sessionRunner } from './lib/build/session.mjs';
 import { answerOf, blockedClaim } from './lib/build/parse.mjs';
 import { stackHint, isEmptyProject } from './lib/build/stack.mjs';
+import { lh } from './lib/launcher.mjs';
 import { SPEC_SCHEMA, REVIEW_SCHEMA, AUDIT_SCHEMA, specPrompt, specRepairPrompt, acceptancePrompt, buildPrompt, fixPrompt, auditPrompt, reviewPrompt, reviewFixPrompt, shipBuildPrompt } from './lib/build/prompts.mjs';
 
 /** Thrown to stop the build cleanly (a cap, Ctrl-C). State is saved; `build --resume` carries on. */
@@ -65,7 +66,7 @@ const HEAVY_IGNORES = ['node_modules/', 'dist/', 'coverage/', '.venv/', '__pycac
 /** A new project: git init on main, an identity if none is set, and a first commit. */
 export function createRepo(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  if (git(dir, ['init', '-q']) === null) throw Object.assign(new Error(`Could not run "git init" in ${dir}. Is Git installed? Run: npx lightsout-harness setup`), { exit: EXIT.SETUP });
+  if (git(dir, ['init', '-q']) === null) throw Object.assign(new Error(`Could not run "git init" in ${dir}. Is Git installed? Run: ${lh(dir)} setup`), { exit: EXIT.SETUP });
   git(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   if (!(git(dir, ['config', 'user.email']) || '').trim()) {
     git(dir, ['config', 'user.email', 'lightsout@localhost']);
@@ -151,6 +152,12 @@ export async function build(request, opts = {}) {
   // ---- the folder: create it, and git init it when it is not a repo yet ----
   fs.mkdirSync(dir, { recursive: true });
   let root = repoRoot(dir);
+  // How to run build again, typed where the person is now (the launcher when they are in the build folder).
+  const here = path.resolve(opts.cwd || process.cwd());
+  const again = (args) => {
+    const where = path.resolve(root || dir);
+    return where === here ? `${lh(where)} build${args}` : `${lh(here)} build${args} --dir "${where}"`;
+  };
   const ownRepoWanted = opts.dir && root && path.resolve(root) !== fs.realpathSync(dir) && isEmptyProject(dir);
   const engineRoot = root && !ownRepoWanted ? root : dir;
   const cfg0 = loadConfig(engineRoot);
@@ -161,7 +168,7 @@ export async function build(request, opts = {}) {
   if (engine.name === 'sdk') claudeVersion = `Claude Agent SDK ${engine.sdk.version}`;
   else {
     claudeVersion = claudeAvailable(bin);
-    if (!claudeVersion) throw Object.assign(new Error(`Claude Code was not found ("${bin} --version" failed). Install it and sign in (npx lightsout-harness setup does both), then run this again.`), { exit: EXIT.SETUP });
+    if (!claudeVersion) throw Object.assign(new Error(`Claude Code was not found ("${bin} --version" failed). Install it and sign in (${lh(dir)} setup does both), then run this again.`), { exit: EXIT.SETUP });
     features = claudeFeatures(bin);
   }
 
@@ -169,7 +176,7 @@ export async function build(request, opts = {}) {
   let justCreated = false;
   if (!root || ownRepoWanted) {
     const prior = loadState(dir);
-    if (!wanted && !prior) throw Object.assign(new Error('Tell it what to build, for example: lightsout-harness build "a booking site for a barber shop"'), { exit: EXIT.SETUP });
+    if (!wanted && !prior) throw Object.assign(new Error(`Tell it what to build, for example: ${again(' "a booking site for a barber shop"')}`), { exit: EXIT.SETUP });
     log(`New project in ${dir}: setting up Git.`);
     root = createRepo(dir);
     createdRepo = true;
@@ -190,7 +197,7 @@ export async function build(request, opts = {}) {
     if (wanted && redact(wanted) !== st.request) log('A build is already under way here, so it carries on with that one. To start over instead, add --fresh.');
   } else if (st && wanted) mode = 'extend';
   else if (st) mode = 'reopen';
-  else if (!wanted) throw Object.assign(new Error(opts.resume ? 'There is no build to carry on with in this folder. Start one: lightsout-harness build "what to build"' : 'Tell it what to build, for example: lightsout-harness build "a booking site for a barber shop"'), { exit: EXIT.SETUP });
+  else if (!wanted) throw Object.assign(new Error(opts.resume ? `There is no build to carry on with in this folder. Start one: ${again(' "what to build"')}` : `Tell it what to build, for example: ${again(' "a booking site for a barber shop"')}`), { exit: EXIT.SETUP });
   else mode = 'new';
   if (st && !createdRepo) createdRepo = !!st.createdRepo;
 
@@ -205,7 +212,17 @@ export async function build(request, opts = {}) {
   }
 
   // ---- the harness itself: hooks, subagents, skills, config ----
-  const bpName = opts.blueprint || cfg0.blueprint;
+  // The blueprint: the one named (--blueprint, or the config), the one this build started with, or,
+  // for a new build, the one the request clearly fits. `--blueprint none` builds from zero.
+  const named = opts.blueprint || cfg0.blueprint || (st && st.blueprint) || null;
+  let bpName = named && String(named).toLowerCase() !== 'none' ? named : null;
+  if (!named && mode === 'new') {
+    const pick = pickBlueprint(wanted);
+    if (pick) {
+      bpName = pick.name;
+      log(`Using the ${pick.name} blueprint, because the request says ${pick.matched.map((w) => `"${w}"`).join(', ')}. To build without it, add --blueprint none.`);
+    }
+  }
   const bp = bpName ? getBlueprint(bpName) : null;
   // Set up, or bring up to date: hooks from an older version do not know the build's roles.
   const installed = readJson(path.join(root, '.claude', 'lightsout', 'installed.json'), null);
@@ -361,7 +378,7 @@ export async function build(request, opts = {}) {
     } catch {
       flags = [];
     }
-    const checkResults = flags.length ? [...cr.results, flagsCheckResult(flags)] : cr.results;
+    const checkResults = flags.length ? [...cr.results, flagsCheckResult(flags, root)] : cr.results;
     const checksOk = cr.ok && !flags.length;
     if (!checksOk) sections.push(summarizeFailures(checkResults));
 
@@ -426,6 +443,7 @@ export async function build(request, opts = {}) {
       ensureBuildDir(root);
       st = newState({ id, request: redact(wanted), engine: engine.name, branch, baseBranch, createdRepo });
       st.claude = claudeVersion;
+      st.blueprint = bp ? bp.name : null;
     } else {
       ensureBuildDir(root);
       st.totals.msBefore = st.totals.ms || 0;
@@ -563,7 +581,7 @@ export async function build(request, opts = {}) {
         }
         const c = counts(features_);
         st.outcome = `${c.passed} of ${c.total} features pass${c.blocked ? `, ${c.blocked} blocked` : ''}${finalOk ? '' : ', the final check found problems'}`;
-        fs.writeFileSync(P.report, renderBuildReport({ st, features: features_, app, caps }));
+        fs.writeFileSync(P.report, renderBuildReport({ st, features: features_, app, caps, root }));
         commitAll(root, `build: report (${st.outcome})`);
         if (originUrl(root) && cfg.ship !== 'none' && st.branch !== st.baseBranch) {
           log('Shipping: opening a pull request.');
@@ -587,7 +605,7 @@ export async function build(request, opts = {}) {
       log(`Built ${c.passed} of ${plural(c.total, 'feature')}.${c.blocked ? ` ${c.blocked} ${c.blocked === 1 ? 'is' : 'are'} blocked; why is in ${BUILD_DIR}/REPORT.md.` : ''}`);
       if (appUrl) {
         log(`Your app is running. Open ${appUrl}`);
-        log('To stop it, type: lightsout-harness build --stop');
+        log(`To stop it, type: ${again(' --stop')}`);
       } else if (app && app.start && opts.start !== false) log(`The app did not start. What it printed is in ${BUILD_DIR}/logs/app.log.`);
       else if (app && !app.start) log(`This app has no server. How to use it is in ${BUILD_DIR}/spec.md.`);
       log(`Report: ${BUILD_DIR}/REPORT.md  (spent $${st.totals.usd.toFixed(2)} over ${plural(st.totals.sessions, 'session')}, ${(st.totals.ms / 60000).toFixed(0)} min)`);
@@ -605,7 +623,7 @@ export async function build(request, opts = {}) {
       outcome = `stopped at ${where}: ${err.message}`;
       log('');
       log(`Stopped at ${where} because ${err.message}.`);
-      log('Run `lightsout-harness build --resume` to carry on.');
+      log(`Run \`${again(' --resume')}\` to carry on.`);
       if (err.kind === 'cap') log('To give it more room, add for example --usd 300 or --minutes 900.');
     } else {
       outcome = `stopped: ${err.message}`;
@@ -816,7 +834,7 @@ export function readSpec(ans, existing = []) {
   };
 }
 
-export function renderBuildReport({ st, features, app, caps }) {
+export function renderBuildReport({ st, features, app, caps, root }) {
   const c = counts(features);
   const ms = milestones(features);
   const rows = (m) =>
@@ -838,12 +856,12 @@ export function renderBuildReport({ st, features, app, caps }) {
     `- Branch: ${st.branch}${st.baseBranch && st.baseBranch !== st.branch ? ` (from ${st.baseBranch})` : ''}`,
     `- Spent: $${st.totals.usd.toFixed(2)} over ${plural(st.totals.sessions, 'session')}, ${(st.totals.ms / 60000).toFixed(0)} min (caps per build command: $${caps.usd}, ${caps.minutes} min, ${caps.sessions} sessions)`,
     `- Engine: ${st.engine}${st.claude ? ` (${st.claude})` : ''}`,
-    app && app.start ? `- Start the app: \`${app.start}\` (port from PORT, health ${app.health}). Or type \`lightsout-harness build\` in this folder.` : '- This app has no server.',
+    app && app.start ? `- Start the app: \`${app.start}\` (port from PORT, health ${app.health}). Or type \`${lh(root)} build\` in this folder.` : '- This app has no server.',
     '',
     '## Features',
     '',
     ...ms.flatMap((m) => [`### Milestone ${m}`, '', '| id | feature | status | tries | why |', '| - | - | - | - | - |', ...rows(m), '']),
-    ...(blocked.length ? ['## What is left', '', ...blocked.map((f) => `- ${f.id} ${f.title}: ${f.reason}`), '', 'To try them again later: fix what the reason says (for example add a missing key to the environment), then run `lightsout-harness build "<what changed>"`.', ''] : []),
+    ...(blocked.length ? ['## What is left', '', ...blocked.map((f) => `- ${f.id} ${f.title}: ${f.reason}`), '', `To try them again later: fix what the reason says (for example add a missing key to the environment), then run \`${lh(root)} build "<what changed>"\`.`, ''] : []),
     ...(reviews.length ? ['## Reviews', '', ...reviews, ''] : []),
     ...(audits.length ? ['## Checks the tester looked at again', '', ...audits, ''] : []),
     '## How it was checked',

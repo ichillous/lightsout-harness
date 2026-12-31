@@ -140,7 +140,7 @@ export function init({ cwd = process.cwd(), dryRun = false, fable = true, log = 
     // Which copy of the harness this computer has, for the launcher. Not committed (.lightsout/state/).
     const stateFile = path.join(root, HARNESS_STATE);
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-    fs.writeFileSync(stateFile, harnessState(PKG_ROOT, VERSION));
+    fs.writeFileSync(stateFile, harnessState(PKG_ROOT, VERSION, readJson(stateFile, null)));
   }
 
   let graphFiles = 0;

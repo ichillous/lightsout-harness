@@ -11,6 +11,7 @@ import { init } from './init.mjs';
 import { planNeo4jInstall, dockerState, javaMajor, findNeo4jBin, graphUp } from './lib/neo4j-setup.mjs';
 import { syncAll } from '../harness/hooks/lib/graph-sync.mjs';
 import { loadConfig } from '../harness/hooks/lib/common.mjs';
+import { lh } from './lib/launcher.mjs';
 
 export const PROFILES = ['core', 'full'];
 
@@ -382,7 +383,7 @@ export async function setup({ cwd = process.cwd(), profile = 'core', dryRun = fa
     const up = await graphUp(root, { cfg: loadConfig(root), log: (m) => log(`  ${m}`) });
     if (up.ok) {
       const st = await syncAll(root, loadConfig(root), { client: up.client, reason: 'setup' });
-      log(`  Code graph: ${st.files} files in Neo4j${st.partial ? ' so far (the rest syncs in the background as you work)' : ''}. See it with: npx lightsout-harness dashboard`);
+      log(`  Code graph: ${st.files} files in Neo4j${st.partial ? ' so far (the rest syncs in the background as you work)' : ''}. See it with: ${lh(root || cwd)} dashboard`);
     }
     neoStep.running = up.ok;
     if (!up.ok) neoStep.note = up.line;
@@ -399,12 +400,12 @@ export async function setup({ cwd = process.cwd(), profile = 'core', dryRun = fa
 
   log('\nNext');
   if (initDone) log('  1. Open this folder in Claude Code (type "claude" here, or open it in the Claude app).');
-  else if (root) log(`  1. Run: npx lightsout-harness init   (inside ${root})`);
-  else log('  1. Open the folder of your project (a git repo) and run: npx lightsout-harness init');
-  log('  2. Tell it what to build: npx lightsout-harness run "describe what you want"');
+  else if (root) log(`  1. Run: ${lh(root || cwd)} init   (inside ${root})`);
+  else log(`  1. Open the folder of your project (a git repo) and run: ${lh(root || cwd)} init`);
+  log(`  2. Tell it what to build: ${lh(root || cwd)} build "describe what you want"`);
   if (!dryRun && steps.some((s) => s.action === 'install')) log('  Open a new terminal window first, so it sees the new tools.');
-  if (steps.some((s) => s.id === 'neo4j' && s.done && !s.running)) log('  Neo4j: start this repo\'s code graph with: npx lightsout-harness graph up');
-  log('  See the live dashboard any time: npx lightsout-harness dashboard');
+  if (steps.some((s) => s.id === 'neo4j' && s.done && !s.running)) log(`  Neo4j: start this repo's code graph with: ${lh(root || cwd)} graph up`);
+  log(`  See the live dashboard any time: ${lh(root || cwd)} dashboard`);
 
   const coreMissing = !nodeOk || steps.some((s) => !s.optional && !s.done);
   return { ok: dryRun ? true : !coreMissing, steps, signins };

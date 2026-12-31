@@ -7,13 +7,17 @@
 //   ${CLAUDE_PLUGIN_ROOT}. So it writes a small launcher, .lightsout/bin/lightsout.mjs (plus
 //   `lightsout` and `lightsout.cmd` shims), and turns PLUGIN_CMD into REPO_CMD in the copies.
 import path from 'node:path';
+import { GITHUB_CMD, lightsoutCommand, lightsoutPrefix } from '../../harness/hooks/lib/cli-command.mjs';
+
+// What to print in a hint: the launcher when the repo has one, the plugin's copy, else GitHub.
+export { GITHUB_CMD, lightsoutCommand, lightsoutPrefix };
+/** Short form for hint text: `${lh(root)} graph up`. `dir` is the folder the person types it in. */
+export const lh = (dir) => lightsoutPrefix({ dir });
 
 /** How plugin skill text runs the CLI. Claude Code fills in ${CLAUDE_PLUGIN_ROOT} when it loads a skill. */
 export const PLUGIN_CMD = 'node "${CLAUDE_PLUGIN_ROOT}/cli/lightsout-harness.js"';
 /** How text inside a repo set up by `init` runs the CLI (from the repo root). */
 export const REPO_CMD = 'node .lightsout/bin/lightsout.mjs';
-/** For people outside Claude Code and outside a set-up repo. Works today, straight from GitHub. */
-export const GITHUB_CMD = 'npx -y github:ichillous/lightsout-harness';
 
 export const LAUNCHER_DIR = '.lightsout/bin';
 export const LAUNCHER = `${LAUNCHER_DIR}/lightsout.mjs`;
@@ -27,9 +31,10 @@ export function forRepo(text) {
   return String(text).split(PLUGIN_CMD).join(REPO_CMD).replace(/\bnpx (?:-y )?lightsout-harness\b/g, REPO_CMD);
 }
 
-/** The state file init writes: where this computer's copy of the harness lives. */
-export function harnessState(pkgRoot, version) {
-  return JSON.stringify({ root: path.resolve(pkgRoot), version }, null, 2) + '\n';
+/** The state file init writes: where this computer's copy of the harness lives. Keeps the plugin's note. */
+export function harnessState(pkgRoot, version, previous = null) {
+  const keep = previous && typeof previous.plugin === 'string' ? { plugin: previous.plugin } : {};
+  return JSON.stringify({ root: path.resolve(pkgRoot), version, ...keep }, null, 2) + '\n';
 }
 
 /**
@@ -42,7 +47,8 @@ export const LAUNCHER_SOURCE = `#!/usr/bin/env node
 // It runs the lightsout-harness CLI from the first place it finds:
 //   1. LIGHTSOUT_HOME, a folder with a copy of lightsout-harness
 //   2. the copy that last ran "init" here (.lightsout/state/harness.json, not committed)
-//   3. the Claude Code plugin (the newest lightsout-harness under ~/.claude/plugins)
+//   3. the Claude Code plugin (the copy its session hook noted in that file, else the newest
+//      lightsout-harness under ~/.claude/plugins)
 //   4. npx -y github:ichillous/lightsout-harness (downloads it from GitHub; needs the network)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -67,7 +73,7 @@ function pluginCopies() {
 }
 
 const state = readJson(path.join(repo, '.lightsout', 'state', 'harness.json')) || {};
-const found = [process.env.LIGHTSOUT_HOME, state.root, process.env.CLAUDE_PLUGIN_ROOT, ...pluginCopies()].find(isHarness);
+const found = [process.env.LIGHTSOUT_HOME, state.root, process.env.CLAUDE_PLUGIN_ROOT, state.plugin, ...pluginCopies()].find(isHarness);
 const args = process.argv.slice(2);
 let r;
 if (found) {

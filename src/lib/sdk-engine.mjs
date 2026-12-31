@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { judge } from '../../harness/hooks/lib/guard.mjs';
+import { withoutNested } from './env.mjs';
 
 export const SDK_PACKAGE = '@anthropic-ai/claude-agent-sdk';
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -141,8 +142,9 @@ export function buildSdkOptions({ root, cfg, model, permissionMode, settingsFile
     settings: settingsFile,
     hooks: { PreToolUse: [{ matcher: GUARD_MATCHER, hooks: [guardHook(cfg, { buildRole })] }] },
     agents,
-    // Replaces the environment entirely, so only the scrubbed variables reach Claude.
-    env,
+    // Replaces the environment entirely, so only the scrubbed variables reach Claude, and never the
+    // parent session's own (CLAUDECODE and the like), so a build can start from inside Claude Code.
+    env: withoutNested(env || process.env),
     maxBudgetUsd: Number(Math.max(0.01, budgetUsd).toFixed(2)),
     abortController,
     stderr: onStderr

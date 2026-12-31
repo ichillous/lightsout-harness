@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_DIR, readJson } from './common.mjs';
+import { lightsoutCommand } from './cli-command.mjs';
 
 export const SECRETS_DIR = `${CONFIG_DIR}/secrets`;
 export const SECRETS_FILE = 'neo4j.json';
@@ -85,7 +86,7 @@ export function recentlyDown(root, now = Date.now()) {
  * Make a client. `run(statement, parameters)` returns { fields, rows } where rows are plain objects.
  * Every call has a timeout; errors are Neo4jError with kind 'auth', 'down', 'timeout' or 'query'.
  */
-export function createClient({ url, user = 'neo4j', password, database = 'neo4j', timeoutMs = 5000, fetchImpl = globalThis.fetch } = {}) {
+export function createClient({ url, user = 'neo4j', password, database = 'neo4j', timeoutMs = 5000, fetchImpl = globalThis.fetch, root } = {}) {
   if (!url) throw new Neo4jError('No Neo4j URL.', { kind: 'down' });
   if (typeof fetchImpl !== 'function') throw new Neo4jError('This Node has no fetch. Use Node 18 or newer.', { kind: 'down' });
   const base = String(url).replace(/\/+$/, '');
@@ -124,7 +125,7 @@ export function createClient({ url, user = 'neo4j', password, database = 'neo4j'
     } finally {
       clearTimeout(timer);
     }
-    if (res.status === 401 || res.status === 403) throw new Neo4jError('Neo4j refused the saved password. Run: npx lightsout-harness graph up', { kind: 'auth', status: res.status, code: 'Neo.ClientError.Security.Unauthorized' });
+    if (res.status === 401 || res.status === 403) throw new Neo4jError(`Neo4j refused the saved password. Run: ${lightsoutCommand('graph up', { dir: root })}`, { kind: 'auth', status: res.status, code: 'Neo.ClientError.Security.Unauthorized' });
     let json = null;
     try {
       json = text ? JSON.parse(text) : null;
@@ -183,7 +184,7 @@ export function neo4jFor(root, cfg = {}, { timeoutMs, fetchImpl, ignoreDown = fa
     const s = readNeo4jSettings(root);
     if (!s) return null;
     if (!ignoreDown && recentlyDown(root)) return null;
-    return createClient({ url: s.url, user: s.user || 'neo4j', password: s.password, database: s.database || 'neo4j', timeoutMs: timeoutMs ?? n.queryTimeoutMs ?? 1500, fetchImpl });
+    return createClient({ url: s.url, user: s.user || 'neo4j', password: s.password, database: s.database || 'neo4j', timeoutMs: timeoutMs ?? n.queryTimeoutMs ?? 1500, fetchImpl, root });
   } catch {
     return null;
   }

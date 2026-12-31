@@ -137,13 +137,15 @@ function note(cwd, text) {
  */
 export async function play(scenario, ctx) {
   const { cwd, env } = ctx;
+  // Real Claude Code refuses to start inside another session when it inherits CLAUDECODE. So does this.
+  if (env.CLAUDECODE) throw new Error('Claude Code cannot be launched inside another Claude Code session.');
   const role = env.LIGHTSOUT_BUILD_ROLE;
   const stage = env.LIGHTSOUT_BUILD_STAGE;
   const feature = env.LIGHTSOUT_BUILD_FEATURE || null;
   const callsFile = path.join(cwd, '.lightsout', 'state', 'fake-build-calls.json');
   fs.mkdirSync(path.dirname(callsFile), { recursive: true });
   const calls = fs.existsSync(callsFile) ? JSON.parse(fs.readFileSync(callsFile, 'utf8')) : [];
-  const rec = { stage, role, feature, model: ctx.model, structured: !!ctx.wantsStructured, run: env.LIGHTSOUT_RUN, prompt: String(ctx.prompt || '').slice(0, 8000) };
+  const rec = { stage, role, feature, model: ctx.model, structured: !!ctx.wantsStructured, run: env.LIGHTSOUT_RUN, nested: env.CLAUDECODE ?? null, project: env.CLAUDE_PROJECT_DIR ?? null, prompt: String(ctx.prompt || '').slice(0, 8000) };
   calls.push(rec);
   const saveCalls = () => fs.writeFileSync(callsFile, JSON.stringify(calls, null, 2));
   saveCalls();

@@ -23,6 +23,11 @@ if (argv.includes('--help')) {
   process.exit(0);
 }
 
+// Real Claude Code refuses to start inside another session when it inherits CLAUDECODE. So does this.
+if (process.env.CLAUDECODE) {
+  console.error('Error: Claude Code cannot be launched inside another Claude Code session.');
+  process.exit(1);
+}
 const chunks = [];
 for await (const c of process.stdin) chunks.push(c);
 const prompt = Buffer.concat(chunks).toString('utf8');
@@ -35,7 +40,7 @@ const sidIdx = argv.indexOf('--session-id');
 const resIdx = argv.indexOf('--resume');
 const sessionId = resIdx >= 0 ? argv[resIdx + 1] : sidIdx >= 0 ? argv[sidIdx + 1] : 'fake-session';
 const stage = prompt.includes('planning stage') ? 'plan' : prompt.includes('ship it with the lightsout-ship skill') ? 'ship' : 'build';
-calls.push({ stage, args: argv, blueprint: (prompt.match(/\.claude\/lightsout\/blueprints\/\w+\/SKILL\.md/) || [null])[0], env: { LIGHTSOUT_RUN: process.env.LIGHTSOUT_RUN, SECRET_TOKEN: process.env.SECRET_TOKEN ?? null } });
+calls.push({ stage, args: argv, blueprint: (prompt.match(/\.claude\/lightsout\/blueprints\/\w+\/SKILL\.md/) || [null])[0], env: { LIGHTSOUT_RUN: process.env.LIGHTSOUT_RUN, SECRET_TOKEN: process.env.SECRET_TOKEN ?? null, CLAUDECODE: process.env.CLAUDECODE ?? null } });
 fs.writeFileSync(callsFile, JSON.stringify(calls, null, 2));
 const buildCalls = calls.filter((c) => c.stage === 'build').length;
 

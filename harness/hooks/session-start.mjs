@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runHook, loadConfig, stateDir, writeJson, readJson, DEFAULT_CONFIG } from './lib/common.mjs';
+import { runHook, loadConfig, stateDir, writeJson, readJson, recordPluginRoot, DEFAULT_CONFIG } from './lib/common.mjs';
 import { ensureGraph, hotSpots } from './lib/graph.mjs';
 import { headSha, currentBranch, recentCommits, isRepo, workFingerprint } from './lib/git.mjs';
 import { loadLessons } from './lib/lessons.mjs';
@@ -50,7 +50,7 @@ await runHook('session-start', async (input, root) => {
     ...buildLines(root)
   ];
   process.stdout.write(lines.join('\n') + '\n');
-});
+}, { first: (input, root) => isRepo(root) && recordPluginRoot(root) });
 
 /** During `lightsout-harness build`: the role, the feature and the end of the handoff log. */
 function buildLines(root) {

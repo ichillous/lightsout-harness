@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { builtinModules } from 'node:module';
 import { langOf, JS_TRIES } from './graph.mjs';
 import { CONFIG_DIR, readJson, writeJson } from './common.mjs';
+import { lightsoutCommand } from './cli-command.mjs';
 
 const MAX_READ = 1_000_000;
 
@@ -613,18 +614,18 @@ export function recheckFlags(root) {
 }
 
 /** Short text for Claude: one line per flag, and what to do. */
-export function formatFlags(flags, { hints = {} } = {}) {
+export function formatFlags(flags, { hints = {}, root } = {}) {
   if (!flags.length) return '';
   const lines = flags.slice(0, 20).map((f) => `- ${f.file}:${f.line} ${f.message}${hints[f.name] ? ` (${hints[f.name]})` : ''}`);
   if (flags.length > 20) lines.push(`- ...and ${flags.length - 20} more`);
   return [
     `[lightsout grounding check] ${flags.length} reference(s) to things that do not exist in this repo:`,
     ...lines,
-    'Fix each one: import the real name from the file that defines it (the code graph and `npx lightsout-harness context "<name>"` show where), create what is missing, or add the package to package.json / requirements. If the checker is wrong, add a comment `lightsout-allow: <name> <why>` in that file.'
+    `Fix each one: import the real name from the file that defines it (the code graph and \`${lightsoutCommand('context "<name>"', { dir: root })}\` show where), create what is missing, or add the package to package.json / requirements. If the checker is wrong, add a comment \`lightsout-allow: <name> <why>\` in that file.`
   ].join('\n');
 }
 
 /** Open flags as one failing check, in the shape runChecks uses, for the done gate and the run loop. */
-export function flagsCheckResult(flags) {
-  return { name: 'grounding check', cmd: 'lightsout grounding check: imports and calls must point at code that exists', ok: false, code: 1, tail: formatFlags(flags) };
+export function flagsCheckResult(flags, root) {
+  return { name: 'grounding check', cmd: 'lightsout grounding check: imports and calls must point at code that exists', ok: false, code: 1, tail: formatFlags(flags, { root }) };
 }

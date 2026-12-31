@@ -1,8 +1,9 @@
 // lightsout-harness: saved queries for Neo4j Browser.
-// Open Neo4j Browser (npx lightsout-harness graph status prints the address), sign in as user neo4j
+// Open Neo4j Browser (node .lightsout/bin/lightsout.mjs graph status prints the address), sign in as user neo4j
 // with the password in .lightsout/secrets/neo4j.json, then paste any query below and press Run.
 // To keep them: star a query in the editor and it is saved under Favorites.
-// The same views are in the dashboard: npx lightsout-harness dashboard
+// The same views are in the dashboard: node .lightsout/bin/lightsout.mjs dashboard
+// (Run these from the repo root. No .lightsout/bin/ yet? Use npx -y github:ichillous/lightsout-harness instead.)
 
 // name: Architecture map (modules and how they depend on each other)
 MATCH (a:Module)-[d:DEPENDS_ON]->(b:Module)

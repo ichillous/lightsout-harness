@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { listFiles } from './lib/blueprints.mjs';
 import { run as runFactory, EXIT } from './run.mjs';
+import { lh } from './lib/launcher.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const EXAMPLES_DIR = path.join(PKG, 'examples');
@@ -134,6 +135,6 @@ export async function demo(name, opts = {}) {
   }
   log(`Done: Claude made ${r.result.changes} changes over MCP in ${r.result.steps} tool calls. Every process is stopped.`);
   log(`Look around: cd "${path.relative(cwd, dir) || '.'}" && npm start   (then open http://127.0.0.1:3000)`);
-  log('Have Claude build it from the paragraph: npx lightsout-harness demo machine-shop --build');
+  log(`Have Claude build it from the paragraph: ${lh(cwd)} demo machine-shop --build`);
   return { exit: EXIT.GREEN, dir, ...r };
 }

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { CONFIG_DIR, readJson, writeJson } from '../../harness/hooks/lib/common.mjs';
+import { lh } from './launcher.mjs';
 
 export function backupsDir(root) {
   return path.join(root, CONFIG_DIR, 'backups');
@@ -84,7 +85,7 @@ export function listBackups(root) {
 /** Undo one change set: put modified files back, delete files it created. */
 export function restoreBackup(root, id) {
   const manifest = readJson(path.join(backupsDir(root), id, 'manifest.json'), null);
-  if (!manifest) throw new Error(`No backup named ${id}. Run "lightsout-harness restore --list" to see them.`);
+  if (!manifest) throw new Error(`No backup named ${id}. Run "${lh(root)} restore --list" to see them.`);
   const restored = [];
   const removed = [];
   const kept = [];

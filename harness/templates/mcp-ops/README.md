@@ -51,7 +51,8 @@ uses others, but keep the tool names and schemas.
 
 ## Use it from Claude Code
 
-`npx lightsout-harness init` adds it to `.mcp.json` when this folder exists:
+`node .lightsout/bin/lightsout.mjs init` adds it to `.mcp.json` when this folder exists (in a repo that hasn't
+been set up yet, run `npx -y github:ichillous/lightsout-harness init` instead):
 
 ```json
 { "mcpServers": { "lightsout-ops": { "type": "stdio", "command": "node", "args": ["ops/mcp/server.mjs"] } } }

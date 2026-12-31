@@ -9,7 +9,8 @@ import { extractSymbols, extractImports } from '../harness/hooks/lib/graph.mjs';
 import { promptWords } from '../harness/hooks/lib/context.mjs';
 import { mergeSettings, unmergeSettings, mergeClaudeMd, mergeGitignore, hookEntries, SECRET_DENY_RULES } from '../src/lib/merge.mjs';
 import { detectHost } from '../src/lib/detect.mjs';
-import { scrubEnv } from '../src/lib/env.mjs';
+import { scrubEnv, withoutNested, NESTED_SESSION_VARS } from '../src/lib/env.mjs';
+import { buildSdkOptions } from '../src/lib/sdk-engine.mjs';
 import { parseResult } from '../src/run.mjs';
 import { parseArgs } from '../src/cli.mjs';
 
@@ -201,6 +202,20 @@ test('scrubEnv removes secret-looking variables but keeps Claude sign-in and pas
   assert.deepEqual(Object.keys(out).sort(), ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GH_TOKEN', 'HOME', 'PATH']);
   const bedrock = scrubEnv({ CLAUDE_CODE_USE_BEDROCK: '1', AWS_SECRET_ACCESS_KEY: 'a' });
   assert.ok(bedrock.AWS_SECRET_ACCESS_KEY);
+});
+
+test('child sessions never get the parent Claude Code session\'s own variables, so build starts from inside Claude Code', () => {
+  const parent = { PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SESSION_ID: 's', CLAUDE_PROJECT_DIR: '/other', CLAUDE_PLUGIN_ROOT: '/p', CLAUDE_ENV_FILE: '/e', CLAUDE_CODE_OAUTH_TOKEN: 't', CLAUDE_CONFIG_DIR: '/c', CLAUDE_CODE_USE_BEDROCK: '0' };
+  for (const env of [scrubEnv(parent), withoutNested(parent)]) {
+    for (const k of NESTED_SESSION_VARS) assert.equal(env[k], undefined, k);
+    // Sign-in and settings still reach Claude.
+    assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, 't');
+    assert.equal(env.CLAUDE_CONFIG_DIR, '/c');
+    assert.equal(env.PATH, '/bin');
+  }
+  assert.ok(NESTED_SESSION_VARS.includes('CLAUDECODE'));
+  const o = buildSdkOptions({ root: '/r', cfg: DEFAULT_CONFIG, model: 'opus', permissionMode: 'auto', settingsFile: 's.json', env: { CLAUDECODE: '1', PATH: '/bin' }, budgetUsd: 1 });
+  assert.deepEqual(o.env, { PATH: '/bin' });
 });
 
 test('parseResult reads the JSON result, even with log lines around it', () => {

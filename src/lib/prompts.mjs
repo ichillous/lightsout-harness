@@ -1,4 +1,5 @@
 // The words the factory sends to Claude at each stage of a run.
+import { lh } from './launcher.mjs';
 
 export const LIMITS = `Hard limits (never break these):
 - Never read, print, copy or commit secrets. Use environment variable names only.
@@ -21,7 +22,7 @@ Blueprint "${bp.name}": follow ${bp.skillPath} and its reference files.${bp.opsD
 `;
 }
 
-export function planPrompt({ request, planFile, checksFile, needChecks, cfg, blueprint = null }) {
+export function planPrompt({ request, planFile, checksFile, needChecks, cfg, blueprint = null, root }) {
   return `You are the planning stage of the lightsout software factory. No human approves this plan; the build stage starts from it right away.
 
 Request:
@@ -31,7 +32,7 @@ ${request}
 
 Do this now, without asking questions:
 1. Read CLAUDE.md, .lightsout/config.json and .lightsout/lessons.md. Explore the code (use the lightsout-scout subagent for wide searches).
-2. Write the plan to ${planFile} with: Goal, Acceptance tests (written before code, each naming its file), Steps (small, ordered, each with the files it owns), Blast radius (callers, their callers and the tests that cover them: run npx lightsout-harness context "<file or symbol>"; it reads Neo4j when it is up, else .lightsout/graph.json), Risks.
+2. Write the plan to ${planFile} with: Goal, Acceptance tests (written before code, each naming its file), Steps (small, ordered, each with the files it owns), Blast radius (callers, their callers and the tests that cover them: run ${lh(root)} context "<file or symbol>"; it reads Neo4j when it is up, else .lightsout/graph.json), Risks.
 3. If the request is vague, write the acceptance criteria yourself from the codebase and the request.
 ${needChecks ? `4. This repo has no checks yet. Write ${checksFile} as a JSON array like [{"name":"test","cmd":"npm test"}] with the exact commands that will prove the work is done (tests first, then lint). The build stage must make these exist and pass.\n` : ''}
 ${blueprintPlanNote(blueprint)}

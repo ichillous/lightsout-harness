@@ -8,6 +8,7 @@ import { loadGraph, graphPath } from '../../harness/hooks/lib/graph.mjs';
 import { groundFromGraph, groundFromNeo4j } from '../../harness/hooks/lib/grounding.mjs';
 import fs from 'node:fs';
 import { markUp } from '../../harness/hooks/lib/neo4j.mjs';
+import { lh } from './launcher.mjs';
 
 export function pct(values, p) {
   if (!values.length) return null;
@@ -42,7 +43,7 @@ export async function benchGrounding(root, { client = null, samples = 30, hookSc
   const t0 = performance.now();
   const graph = loadGraph(root);
   const parseMs = performance.now() - t0;
-  if (!graph || !graph.files) return { ...out, error: 'No code graph yet. Run: npx lightsout-harness graph' };
+  if (!graph || !graph.files) return { ...out, error: `No code graph yet. Run: ${lh(root)} graph` };
   out.files = Object.keys(graph.files).length;
   const picks = sampleFiles(graph, samples);
   out.samples = picks.length;
@@ -110,7 +111,7 @@ export function renderBench(r) {
   const lines = [
     `Grounding lookup bench: ${r.files} files in the graph, ${r.samples} sample files, graph.json ${(r.graphJsonBytes / 1e6).toFixed(1)} MB`,
     `  graph.json  parse ${r.graphJson.parseMs} ms once per hook, then lookup p50 ${r.graphJson.lookup.p50} ms, p95 ${r.graphJson.lookup.p95} ms (about ${r.graphJson.perHookEstimate} ms per edit)`,
-    r.neo4j ? `  Neo4j       lookup p50 ${r.neo4j.lookup.p50} ms, p95 ${r.neo4j.lookup.p95} ms, max ${r.neo4j.lookup.max} ms${r.neo4j.errors ? `, ${r.neo4j.errors} errors` : ''}` : '  Neo4j       not up for this repo (start it with: npx lightsout-harness graph up)',
+    r.neo4j ? `  Neo4j       lookup p50 ${r.neo4j.lookup.p50} ms, p95 ${r.neo4j.lookup.p95} ms, max ${r.neo4j.lookup.max} ms${r.neo4j.errors ? `, ${r.neo4j.errors} errors` : ''}` : `  Neo4j       not up for this repo (start it with: ${lh(r.root)} graph up)`,
     r.hook ? `  whole hook  p50 ${r.hook.p50} ms, p95 ${r.hook.p95} ms over ${r.hook.n} runs (new Node process each time, as in Claude Code; map from ${Object.entries(r.hook.sources || {}).map(([k, v]) => `${k} ${v}x`).join(', ')})` : null,
     'This times lookups on this computer only. It does not measure how often Claude makes things up.'
   ];

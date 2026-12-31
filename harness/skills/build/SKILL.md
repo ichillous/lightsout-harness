@@ -28,8 +28,11 @@ node "${CLAUDE_PLUGIN_ROOT}/cli/lightsout-harness.js" build "<their words>"
 ```
 
 Pass their words as they wrote them, quoted for the shell (in bash, put them in single quotes and write
-each `'` inside as `'\''`). When the app clearly is one of these kinds, add `--blueprint <name>` so the
-factory starts from a tested design instead of from zero:
+each `'` inside as `'\''`). It is fine to start it from inside Claude Code: the factory starts its own
+sessions clean.
+
+The factory starts from a tested design (a blueprint) when the request clearly fits one, and prints one
+line saying which. To choose yourself, add `--blueprint <name>`, or `--blueprint none` to start from zero:
 
 | Blueprint | For |
 | --- | --- |
@@ -38,13 +41,10 @@ factory starts from a tested design instead of from zero:
 | `ops-dashboard` | an internal tool: import data, filtered tables, approvals, reports |
 | `erp` | a plant or warehouse: items, stock, purchasing, production, shipping, labels |
 
-Not sure? Leave it out. The user named one? Use theirs.
+Not sure? Leave it out. The user named one? Use theirs. If it used one, say which in one line.
 
 Then tell the user in two short lines: the build has started in that folder, and they can watch it live
 with `node "${CLAUDE_PLUGIN_ROOT}/cli/lightsout-harness.js" dashboard` (the address it prints).
-
-If it stops at once with "cannot be launched inside another Claude Code session", start it again with
-that variable removed: `env -u CLAUDECODE <the same command>` (PowerShell: `$env:CLAUDECODE = $null`, then the command).
 
 ## 3. While it runs
 Check its output every few minutes. Do not stop it, and do not edit the files it is building.

@@ -46,7 +46,7 @@ await runHook('done-gate', async (input, root) => {
   let { ok, results } = cfg.checks.length ? await runChecks(cfg.checks, { cwd: root, timeoutSec: cfg.doneGate.checkTimeoutSec }) : { ok: true, results: [] };
   if (flags.length) {
     ok = false;
-    results = [...results, flagsCheckResult(flags)];
+    results = [...results, flagsCheckResult(flags, root)];
   }
   if (!ok) {
     st.strikes = (st.strikes || 0) + 1;

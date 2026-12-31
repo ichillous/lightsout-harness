@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { build, stopBuiltApp } from '../src/build.mjs';
 import { EXIT } from '../src/run.mjs';
 import { readCalls } from './fixtures/fake-build.mjs';
+import { lightsoutPrefix } from '../src/lib/launcher.mjs';
 import { makeRepo, cleanup, ROOT } from './helpers.mjs';
 import { gitOut, read, exists, features, byId, state, steps, newDir, fakeBuild } from './build-helpers.mjs';
 
@@ -17,7 +18,8 @@ test('build: a cap stops cleanly with a plain next step, and --resume carries on
     const first = await fakeBuild({}, { dir, sessions: 5 });
     assert.equal(first.s.exit, EXIT.CAP);
     assert.match(first.s.outcome, /stopped at feature 3 of 4: the session cap \(5 sessions\) was reached/);
-    assert.ok(first.logs.includes('Run `lightsout-harness build --resume` to carry on.'));
+    // Typed from another folder, the next step names the build folder, with a command that works without npm.
+    assert.ok(first.logs.includes(`Run \`${lightsoutPrefix()} build --resume --dir "${first.dir}"\` to carry on.`), first.logs.join('\n'));
     assert.ok(first.logs.some((l) => /--usd 300/.test(l)));
     assert.equal(state(first.dir).stopped.reason, 'the session cap (5 sessions) was reached');
     assert.deepEqual(features(first.dir).map((f) => f.status), ['passed', 'passed', 'pending', 'pending']);
@@ -156,16 +158,72 @@ test('build: in a finished folder with no new request, build starts the app agai
   const { dir } = await fakeBuild({});
   try {
     const logs = [];
-    const s = await build('', { dir, log: (l) => logs.push(l), engine: 'sdk', sdkModule: (await import('./fixtures/fake-build.mjs')).fakeBuildSdk({}) });
+    const s = await build('', { cwd: dir, log: (l) => logs.push(l), engine: 'sdk', sdkModule: (await import('./fixtures/fake-build.mjs')).fakeBuildSdk({}) });
     assert.equal(s.exit, EXIT.GREEN);
     assert.ok(s.url, logs.join('\n'));
     assert.equal(readCalls(dir).length, 9, 'no new Claude sessions');
-    assert.ok(logs.includes('To stop it, type: lightsout-harness build --stop'));
+    // Typed in the build folder, the next step uses the folder's own launcher.
+    assert.ok(logs.includes('To stop it, type: node .lightsout/bin/lightsout.mjs build --stop'), logs.join('\n'));
     const out = [];
     await build('', { dir, stop: true, log: (l) => out.push(l) });
     assert.deepEqual(out, ['Stopped the app.']);
   } finally {
     stopBuiltApp({ dir, log: () => {} });
     cleanup(path.dirname(dir));
+  }
+});
+
+test('build: started from inside Claude Code, on both engines, no child session inherits the parent session', async () => {
+  // The fakes, like real Claude Code, refuse to start when they inherit CLAUDECODE.
+  const prev = { CLAUDECODE: process.env.CLAUDECODE, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, FAKE_BUILD: process.env.FAKE_BUILD };
+  process.env.CLAUDECODE = '1';
+  process.env.CLAUDE_PROJECT_DIR = path.dirname(ROOT);
+  const dirs = [];
+  try {
+    const sdk = await fakeBuild({});
+    dirs.push(sdk.dir);
+    assert.equal(sdk.s.exit, EXIT.GREEN, sdk.logs.join('\n'));
+    assert.ok(sdk.calls.length > 3 && sdk.calls.every((c) => c.nested === null && c.project === null));
+    const dir = newDir();
+    dirs.push(dir);
+    process.env.FAKE_BUILD = '{}';
+    const logs = [];
+    const cli = await build('a notes app', { dir, engine: 'cli', claudeBin: `node "${path.join(ROOT, 'test', 'fixtures', 'fake-build-claude.mjs')}"`, start: false, log: (l) => logs.push(l) });
+    assert.equal(cli.exit, EXIT.GREEN, logs.join('\n'));
+    assert.ok(readCalls(cli.root).every((c) => c.nested === null && c.project === null));
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    for (const d of dirs) cleanup(path.dirname(d));
+  }
+});
+
+test('build: with no --blueprint it uses the one the request clearly fits, says so, and keeps it on --resume', async () => {
+  const request = 'a booking site for a barbershop with three barbers, online booking and reviews';
+  const dir = newDir();
+  const other = newDir();
+  try {
+    const first = await fakeBuild({}, { dir, request, sessions: 3 });
+    assert.equal(first.s.exit, EXIT.CAP, first.logs.join('\n'));
+    assert.ok(first.logs.some((l) => /^Using the marketplace blueprint, because the request says "booking", "barbershop", "reviews"\. To build without it, add --blueprint none\.$/.test(l)), first.logs.join('\n'));
+    assert.equal(state(first.dir).blueprint, 'marketplace');
+    assert.match(first.calls[0].prompt, /\.claude\/lightsout\/blueprints\/marketplace\/SKILL\.md/);
+    const second = await fakeBuild({}, { dir: first.dir, request: '', resume: true });
+    assert.equal(second.s.exit, EXIT.GREEN, second.logs.join('\n'));
+    assert.ok(!second.logs.some((l) => /^Using the/.test(l)), 'said once, at the start');
+    const builder = second.calls.slice(first.calls.length).find((c) => c.role === 'builder');
+    assert.match(builder.prompt, /blueprints\/marketplace\/SKILL\.md/);
+
+    // --blueprint none: from zero, and nothing is picked.
+    const none = await fakeBuild({}, { dir: other, request, blueprint: 'none' });
+    assert.equal(none.s.exit, EXIT.GREEN, none.logs.join('\n'));
+    assert.ok(!none.logs.some((l) => /blueprint/i.test(l)));
+    assert.equal(state(none.dir).blueprint, null);
+    assert.doesNotMatch(none.calls[0].prompt, /blueprints\//);
+  } finally {
+    cleanup(path.dirname(dir));
+    cleanup(path.dirname(other));
   }
 });
