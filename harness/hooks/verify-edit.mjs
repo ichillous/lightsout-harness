@@ -28,5 +28,5 @@ await runHook('verify-edit', async (input, root) => {
   saveFlags(root, rel, flags);
   if (!flags.length) return;
   const hints = await symbolHomes(root, flags.filter((f) => f.kind === 'undefined-call' || f.kind === 'missing-export').map((f) => f.name), cfg);
-  process.stdout.write(JSON.stringify({ decision: 'block', reason: formatFlags(flags, { hints }) }));
+  process.stdout.write(JSON.stringify({ decision: 'block', reason: formatFlags(flags, { hints, root }) }));
 });

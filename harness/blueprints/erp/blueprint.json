@@ -2,6 +2,9 @@
   "name": "erp",
   "title": "Small-plant ERP",
   "skill": "SKILL.md",
+  "config": "erp.config.json",
+  "modules": ["plant-to-config", "audit", "items-units-boms", "inventory", "purchasing-receiving", "production", "sales-shipping", "labels", "invoices"],
+  "keywords": ["erp", "mes", "plant", "factory", "manufacturing", "machine shop", "warehouse", "inventory", "stock", "bill of materials", "bom", "purchase order", "work order", "receiving", "shipping labels", "lot", "serial number", "zebra", "pick pack ship"],
   "ops": {
     "template": "mcp-ops",
     "dir": "ops/mcp",

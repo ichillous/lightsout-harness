@@ -40,12 +40,26 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Grounding: the code map before every edit, and the check for made-up imports and calls after it.
   grounding: { enabled: true, budgetMs: 250, maxGraphJsonBytes: 10_000_000, checkEdits: true },
   dashboard: { autoStart: true, port: 4747 },
+  // `lightsout-harness build`: one fresh session per feature, graded by the harness.
+  // Caps: `session` is per Claude session; `total` is per `build` command (a resume gets a fresh allowance).
+  build: {
+    maxTries: 3,
+    session: { minutes: 45, usd: 10 },
+    total: { minutes: 480, usd: 150, sessions: 300 },
+    appStartSec: 90,
+    acceptanceTimeoutSec: 90,
+    acceptanceConcurrency: 4,
+    installTimeoutSec: 900,
+    review: true,
+    hideAcceptance: false,
+    models: {}
+  },
   secrets: {
     denyGlobs: ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'credentials.json', '*.keystore', '.npmrc', '.pypirc', '.netrc'],
     allowGlobs: ['.env.example', '.env.sample', '.env.template', '.env.dist'],
     passEnv: ['GH_TOKEN', 'GITHUB_TOKEN', 'BITBUCKET_TOKEN', 'BITBUCKET_USER']
   },
-  protect: ['.lightsout/config.json', '.claude/settings.json', '.claude/lightsout/']
+  protect: ['.lightsout/config.json', '.claude/settings.json', '.claude/lightsout/', '.lightsout/bin/']
 });
 
 /** Deep merge: values in `over` win; arrays are replaced, not concatenated. */
@@ -124,13 +138,38 @@ export function pluginShouldDefer(root) {
 }
 
 /**
+ * As the Claude Code plugin, note where the plugin's copy lives in .lightsout/state/harness.json
+ * ("plugin"), so the repo launcher (.lightsout/bin/lightsout.mjs) finds it without searching.
+ * Only in a repo that already has .lightsout/. Leaves "root" (the copy that ran init) alone.
+ */
+export function recordPluginRoot(root, env = process.env) {
+  const plugin = env.CLAUDE_PLUGIN_ROOT;
+  if (!plugin || !fs.existsSync(path.join(plugin, 'cli', 'lightsout-harness.js'))) return false;
+  if (!fs.existsSync(path.join(root, CONFIG_DIR))) return false;
+  const file = path.join(root, CONFIG_DIR, 'state', 'harness.json');
+  const cur = readJson(file, {}) || {};
+  const abs = path.resolve(plugin);
+  if (cur.plugin === abs) return false;
+  writeJson(file, { ...cur, plugin: abs });
+  return true;
+}
+
+/**
  * Run a hook body and fail open: any crash exits 0 with no output,
  * so a broken harness never blocks the person or the factory.
  */
-export async function runHook(name, body) {
+export async function runHook(name, body, { first } = {}) {
   try {
     const input = await readStdin();
     const root = projectDir(input);
+    // `first` runs even when the plugin steps aside for the repo's own copy. It must never throw.
+    if (first) {
+      try {
+        first(input, root);
+      } catch {
+        // ignore
+      }
+    }
     if (pluginShouldDefer(root)) process.exit(0);
     await body(input, root);
     process.exit(0);

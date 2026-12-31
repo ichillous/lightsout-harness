@@ -2,9 +2,10 @@
 // SessionStart: keep the code graph fresh and hand Claude a short "where we are" note.
 // graph.json is updated within a time budget (big repos finish over the next sessions or in the
 // background worker). When Neo4j is set up, the worker also syncs it, and hot spots come from it.
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runHook, loadConfig, stateDir, writeJson, readJson, DEFAULT_CONFIG } from './lib/common.mjs';
+import { runHook, loadConfig, stateDir, writeJson, readJson, recordPluginRoot, DEFAULT_CONFIG } from './lib/common.mjs';
 import { ensureGraph, hotSpots } from './lib/graph.mjs';
 import { headSha, currentBranch, recentCommits, isRepo, workFingerprint } from './lib/git.mjs';
 import { loadLessons } from './lib/lessons.mjs';
@@ -45,10 +46,28 @@ await runHook('session-start', async (input, root) => {
     ...recentCommits(root, [], 3).map((c) => `recent: ${c}`),
     ...(hot.length ? [`hot spots (change often, test well): ${hot.join(', ')}`] : []),
     ...(dash && dash.url && pidAlive(dash.pid) ? [`dashboard: ${dash.url}`] : []),
-    'Before you finish, the done gate runs the project checks. Fix failures; never skip or delete tests.'
+    'Before you finish, the done gate runs the project checks. Fix failures; never skip or delete tests.',
+    ...buildLines(root)
   ];
   process.stdout.write(lines.join('\n') + '\n');
-});
+}, { first: (input, root) => isRepo(root) && recordPluginRoot(root) });
+
+/** During `lightsout-harness build`: the role, the feature and the end of the handoff log. */
+function buildLines(root) {
+  if (process.env.LIGHTSOUT_BUILD !== '1') return [];
+  const role = process.env.LIGHTSOUT_BUILD_ROLE || 'builder';
+  const feature = process.env.LIGHTSOUT_BUILD_FEATURE;
+  const out = [`[lightsout build] you are the ${role}${feature ? ` for ${feature}` : ''}. The memory is in .lightsout/build/ (spec.md, features.json, progress.md, decisions.md, app.json).`];
+  if (role === 'builder') {
+    try {
+      const text = fs.readFileSync(path.join(root, '.lightsout', 'build', 'progress.md'), 'utf8').replace(/\r\n/g, '\n').trim().split('\n');
+      out.push('Last lines of .lightsout/build/progress.md:', ...text.slice(-25));
+    } catch {
+      // no log yet
+    }
+  }
+  return out;
+}
 
 function safe(id) {
   return String(id).replace(/[^\w-]/g, '_').slice(0, 80);

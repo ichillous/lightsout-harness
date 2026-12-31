@@ -11,7 +11,7 @@ import { runChecks, summarizeFailures, countAddedSkips, killTree } from '../harn
 import { recheckFlags, flagsCheckResult } from '../harness/hooks/lib/verify.mjs';
 import { redact } from '../harness/hooks/lib/redact.mjs';
 import { stamp } from './lib/backup.mjs';
-import { scrubEnv } from './lib/env.mjs';
+import { scrubEnv, withoutNested } from './lib/env.mjs';
 import { planPrompt, buildPrompt, fixPrompt, shipPrompt } from './lib/prompts.mjs';
 import { init, VERSION } from './init.mjs';
 import { mergeSettings } from './lib/merge.mjs';
@@ -19,6 +19,7 @@ import { loadSdk, buildSdkOptions, callSdk, harnessAgents, SDK_PACKAGE } from '.
 import { getBlueprint, repoSkillPath, smokeCheck, opsTemplateFiles, mcpJsonFor, REPO_SMOKE, SMOKE_CHECK_NAME } from './lib/blueprints.mjs';
 import { syncAll, logActivity } from '../harness/hooks/lib/graph-sync.mjs';
 import { ensureDashboard } from './dashboard.mjs';
+import { lh } from './lib/launcher.mjs';
 
 /** Start the dashboard with the run unless turned off (config dashboard.autoStart, LIGHTSOUT_DASHBOARD=0, or under node:test). */
 function wantDashboard(cfg, opts) {
@@ -57,26 +58,28 @@ export function resolveClaude(opts) {
 }
 
 export function claudeAvailable(bin) {
-  const r = spawnSync(commandLine(bin, ['--version']), { shell: true, encoding: 'utf8', timeout: 30000, windowsHide: true });
+  const r = spawnSync(commandLine(bin, ['--version']), { shell: true, encoding: 'utf8', timeout: 30000, windowsHide: true, env: withoutNested(process.env) });
   return r.status === 0 ? (r.stdout || '').trim() : null;
 }
 
 /** Which optional flags this Claude Code version understands, read from its --help. */
 export function claudeFeatures(bin) {
-  const r = spawnSync(commandLine(bin, ['--help']), { shell: true, encoding: 'utf8', timeout: 30000, windowsHide: true });
+  const r = spawnSync(commandLine(bin, ['--help']), { shell: true, encoding: 'utf8', timeout: 30000, windowsHide: true, env: withoutNested(process.env) });
   const help = `${r.stdout || ''}${r.stderr || ''}`;
   return {
     permissionPrompts: help.includes('--permission-prompts'),
     maxBudget: help.includes('--max-budget-usd'),
     sessionId: help.includes('--session-id'),
-    settings: help.includes('--settings')
+    settings: help.includes('--settings'),
+    jsonSchema: help.includes('--json-schema')
   };
 }
 
 /** Run one Claude Code call. The prompt goes on stdin so no shell ever parses it. */
-export function callClaude({ bin, args, prompt, cwd, env, timeoutMs }) {
+export function callClaude({ bin, args, prompt, cwd, env, timeoutMs, signal }) {
   return new Promise((resolve) => {
-    const child = spawn(commandLine(bin, args), { cwd, env, shell: true, windowsHide: true, detached: process.platform !== 'win32' });
+    // Never the parent session's own variables, so this works when started from inside Claude Code.
+    const child = spawn(commandLine(bin, args), { cwd, env: withoutNested(env || process.env), shell: true, windowsHide: true, detached: process.platform !== 'win32' });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => (stdout += d.toString()));
@@ -89,13 +92,27 @@ export function callClaude({ bin, args, prompt, cwd, env, timeoutMs }) {
       killed = true;
       killTree(child);
     }, Math.max(1000, timeoutMs));
-    child.on('error', (err) => {
+    // Ctrl-C (or a caller's abort) stops the call and everything it started.
+    let aborted = false;
+    const onAbort = () => {
+      aborted = true;
+      killTree(child);
+    };
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const done = () => {
       clearTimeout(timer);
-      resolve({ ok: false, killed, code: 127, result: null, stderr: String(err.message) });
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    child.on('error', (err) => {
+      done();
+      resolve({ ok: false, killed, aborted, code: 127, result: null, stderr: String(err.message) });
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ ok: code === 0, killed, code, result: parseResult(stdout), stderr });
+      done();
+      resolve({ ok: code === 0 && !aborted, killed, aborted, code, result: parseResult(stdout), stderr });
     });
     child.stdin.on('error', () => {});
     child.stdin.end(prompt);
@@ -180,7 +197,7 @@ export function restoreTampered(root, protect, snap) {
   return changed;
 }
 
-function acquireLock(root) {
+export function acquireLock(root) {
   const lock = path.join(stateDir(root), 'run.lock');
   const cur = readJson(lock, null);
   if (cur && cur.pid && cur.pid !== process.pid) {
@@ -202,7 +219,7 @@ function validChecks(v) {
 export async function run(request, opts = {}) {
   const log = opts.log || console.log;
   const cwd = opts.cwd || process.cwd();
-  if (!request || !String(request).trim()) throw Object.assign(new Error('Tell the factory what to build, for example: lightsout-harness run "add a health check endpoint"'), { exit: EXIT.SETUP });
+  if (!request || !String(request).trim()) throw Object.assign(new Error(`Tell the factory what to build, for example: ${lh(cwd)} run "add a health check endpoint"`), { exit: EXIT.SETUP });
 
   const root = repoRoot(cwd);
   if (!root) throw Object.assign(new Error('This folder is not inside a git repository.'), { exit: EXIT.SETUP });
@@ -220,7 +237,7 @@ export async function run(request, opts = {}) {
 
   // A blueprint (an app skill pack) from --blueprint or the config's "blueprint" key.
   const bpName = opts.blueprint || loadConfig(root).blueprint;
-  const bp = bpName ? getBlueprint(bpName) : null;
+  const bp = bpName && String(bpName).toLowerCase() !== 'none' ? getBlueprint(bpName) : null;
 
   // First run in this repo: set it up. A repo set up before blueprints existed gets them now.
   let setupFiles = [];
@@ -362,7 +379,7 @@ export async function run(request, opts = {}) {
     const planFile = `${relRun}/plan.md`;
     const checksFile = `${relRun}/proposed-checks.json`;
     const needChecks = !cfg.checks.length;
-    await call('plan', cfg.models.plan, planPrompt({ request, planFile, checksFile, needChecks, cfg, blueprint }));
+    await call('plan', cfg.models.plan, planPrompt({ request, planFile, checksFile, needChecks, cfg, blueprint, root }));
     restoreTampered(root, cfg.protect, snap);
 
     if (needChecks) {
@@ -426,7 +443,7 @@ export async function run(request, opts = {}) {
       }
       if (flags.length) {
         ok = false;
-        results = [...results, flagsCheckResult(flags)];
+        results = [...results, flagsCheckResult(flags, root)];
       }
       rounds[rounds.length - 1].checks = results.map((x) => ({ name: x.name, ok: x.ok, skipped: !!x.skipped }));
       log(`  checks   ${results.map((x) => `${x.name} ${x.skipped ? 'skipped' : x.ok ? 'pass' : 'FAIL'}`).join(', ')}`);
@@ -493,19 +510,19 @@ export async function run(request, opts = {}) {
       undo: baseBranchName ? `git checkout ${baseBranchName} && git branch -D ${branch}` : null
     };
     writeJson(path.join(runDir, 'summary.json'), summary);
-    fs.writeFileSync(path.join(runDir, 'report.md'), renderReport(summary));
+    fs.writeFileSync(path.join(runDir, 'report.md'), renderReport(summary, root));
     writeProgress('done');
     logActivity(root, { kind: 'run', stage: 'end', text: `run ${id}: ${outcome}` });
     log('');
     log(`Result: ${outcome}`);
     log(`  spent $${summary.spentUsd.toFixed(2)} in ${summary.minutes} min over ${rounds.length} Claude call(s)`);
     log(`  report: ${relRun}/report.md`);
-    if (branch && branch !== baseBranchName) log(`  undo:   lightsout-harness restore --run ${id}`);
+    if (branch && branch !== baseBranchName) log(`  undo:   ${lh(root)} restore --run ${id}`);
     return summary;
   }
 }
 
-export function renderReport(s) {
+export function renderReport(s, root = s.root) {
   const lines = [
     `# lightsout run ${s.id}`,
     '',
@@ -515,7 +532,7 @@ export function renderReport(s) {
     `- **Ship mode:** ${s.ship}`,
     `- **Engine:** ${s.engine || 'cli'} (${s.claude || 'unknown'})`,
     ...(s.blueprint ? [`- **Blueprint:** ${s.blueprint}`] : []),
-    `- **Dashboard:** ${s.dashboard ? `${s.dashboard} (live code graph, hot spots, tests and this run)` : 'run `npx lightsout-harness dashboard` to see the code graph, hot spots, tests and this run'}`,
+    `- **Dashboard:** ${s.dashboard ? `${s.dashboard} (live code graph, hot spots, tests and this run)` : `run \`${lh(root)} dashboard\` to see the code graph, hot spots, tests and this run`}`,
     '',
     '## Request',
     '',

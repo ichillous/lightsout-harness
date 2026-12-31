@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { init, VERSION } from './init.mjs';
 import { run, EXIT, ENGINES } from './run.mjs';
+import { build } from './build.mjs';
 import { restore } from './restore.mjs';
 import { doctor } from './doctor.mjs';
 import { setup } from './setup.mjs';
@@ -18,25 +19,50 @@ import { loadLessons, pruneLessons, writeLessons } from '../harness/hooks/lib/le
 import { buildContext } from '../harness/hooks/lib/context.mjs';
 import { benchGrounding, renderBench, GROUND_HOOK } from './lib/bench.mjs';
 import { neo4jFor } from '../harness/hooks/lib/neo4j.mjs';
+import { lightsoutCommand, lightsoutPrefix } from './lib/launcher.mjs';
 
-const HELP = `lightsout-harness ${VERSION}
+const HELP_TEXT = `lightsout-harness ${VERSION}
 A lights-out software factory for Claude Code.
 
 Usage:
-  npx lightsout-harness setup [--full] [--dry-run] [--no-sign-in] [--no-init]
+  $LH setup [--full] [--dry-run] [--no-sign-in] [--no-init]
       Get this computer ready: installs Git, Claude Code and the GitHub CLI
       (and with --full: uv, Graphify and Neo4j) with the right commands for
       Mac, Windows or Linux, walks you through the sign-ins, then adds the
       setup to the repo you're in. Safe to run again: skips what's there.
 
-  npx lightsout-harness init [--dry-run] [--no-fable]
+  $LH init [--dry-run] [--no-fable]
       Add the 4D setup to this repo: hooks, subagents, skills, lessons memory,
       code graph and a done gate. Backs up every file it changes first.
 
-  npx lightsout-harness run "<what to build>" [options]
-      Run the factory with no human in the loop. Plans with Opus, builds with
-      Sonnet, runs your checks itself, and ships on green. Stops when the checks
-      pass or a cap is hit.
+  $LH build "<what to build>" [options]
+      From one paragraph to a running app, with no human in the loop. Works in
+      any folder: an empty one gets Git and a stack. Claude writes a spec and a
+      feature list, a separate tester writes the checks, then one fresh session
+      builds each feature. The harness itself starts the app and runs the checks,
+      and only it marks a feature done. At the end your app is running.
+        --dir <folder>    build there (created if missing) instead of here
+        --resume          carry on after a cap, a crash or Ctrl-C (running build
+                          again in the same folder does the same)
+        --fresh           start over: the old plan is moved aside
+        --minutes <n>     time cap for this command (default 480)
+        --usd <n>         money cap for this command, US dollars (default 150)
+        --sessions <n>    most Claude sessions for this command (default 300)
+        --session-minutes <n>  --session-usd <n>   caps for one session (45, 10)
+        --tries <n>       tries per feature before it is blocked (default 3)
+        --no-start        do not leave the app running at the end
+        --stop            stop the app a finished build left running
+        --blueprint <name>  start from a tested design (see blueprint list).
+                          Left out, build uses one when the request clearly
+                          fits and says which; none starts from zero.
+        --ship, --engine, --permission-mode, --allow-dirty,
+        --no-branch       as for run
+      Running build with a new paragraph in a finished folder adds to the app.
+
+  $LH run "<what to build>" [options]
+      The same as build. Add --classic for the older single-session loop:
+      plans with Opus, builds with Sonnet in one session, runs your checks
+      itself, and ships on green. Its options:
         --minutes <n>     time cap (default from config, 60)
         --usd <n>         money cap in US dollars (default from config, 20)
         --rounds <n>      most build/fix rounds (default from config, 6)
@@ -52,51 +78,62 @@ Usage:
                           Claude reads its skill pack first, and the app gets an
                           MCP ops server so Claude can run it afterwards.
 
-  npx lightsout-harness demo machine-shop [--serve] [--dir <folder>]
+  $LH demo machine-shop [--serve] [--dir <folder>]
       See the ERP blueprint work. Copies a finished ERP for a 20-person machine
       shop to a new folder, starts it and its MCP ops server, and runs a day in
       the plant over MCP: receive a PO, make parts, ship UPS, print labels,
       what's late, the audit log. Needs no Claude account. --serve keeps the
       dashboard open after the day.
-  npx lightsout-harness demo machine-shop --build [run options]
+  $LH demo machine-shop --build [run options]
       Claude builds the ERP for real from the shop's one-paragraph description
       (run --blueprint erp in a new repo). Uses your Claude plan; caps apply.
 
-  npx lightsout-harness blueprint list        Show the app blueprints.
-  npx lightsout-harness blueprint show <name> Show what a blueprint holds.
+  $LH blueprint list        Show the app blueprints.
+  $LH blueprint show <name> Show what a blueprint holds.
 
-  npx lightsout-harness restore [<backup-id>] [--list]
+  $LH restore [<backup-id>] [--list]
       Undo init: put changed files back and remove the files it added.
-  npx lightsout-harness restore --run <run-id> [--delete-branch]
+  $LH restore --run <run-id> [--delete-branch]
       Undo a run: switch back to the branch you started from.
 
-  npx lightsout-harness doctor          Check that everything is set up.
+  $LH doctor          Check that everything is set up.
 
   Code graph (Neo4j, with .lightsout/graph.json as the fallback):
-  npx lightsout-harness graph           Bring the code graph up to date now (and Neo4j, if it's up).
-  npx lightsout-harness graph up        Start this repo's Neo4j (Docker or the installed server), set its
+  $LH graph           Bring the code graph up to date now (and Neo4j, if it's up).
+  $LH graph up        Start this repo's Neo4j (Docker or the installed server), set its
                                         password, create the schema and sync the graph.
-  npx lightsout-harness graph down      Stop it. The data stays.
-  npx lightsout-harness graph status    Is it up, how big is the graph, when was the last sync.
-  npx lightsout-harness graph sync      Sync what changed (resumes a partial sync).
-  npx lightsout-harness graph rebuild   Wipe and rebuild the graph from the code.
-  npx lightsout-harness graph queries   Print saved queries for Neo4j Browser.
-  npx lightsout-harness graph bench     Time the lookup Claude gets before each edit (Neo4j and graph.json)
+  $LH graph down      Stop it. The data stays.
+  $LH graph status    Is it up, how big is the graph, when was the last sync.
+  $LH graph sync      Sync what changed (resumes a partial sync).
+  $LH graph rebuild   Wipe and rebuild the graph from the code.
+  $LH graph queries   Print saved queries for Neo4j Browser.
+  $LH graph bench     Time the lookup Claude gets before each edit (Neo4j and graph.json)
                                         on this repo, and the whole hook end to end.
 
-  npx lightsout-harness dashboard [--port <n>] [--background]
+  $LH dashboard [--port <n>] [--background]
       Open the live dashboard on http://127.0.0.1:4747/ (read-only, this computer only):
       architecture map, hot spots, test coverage, build progress, lessons, activity.
       It refreshes itself on every code change.
 
-  npx lightsout-harness context "<prompt>"   Show the 4D context a prompt would get.
-  npx lightsout-harness lessons prune   Drop expired lessons, merge duplicates.
-  npx lightsout-harness --version | --help
+  $LH context "<prompt>"   Show the 4D context a prompt would get.
+  $LH lessons prune   Drop expired lessons, merge duplicates.
+  $LH --version | --help
 
-Exit codes for run: 0 green, 1 checks still failing, 2 a cap was hit, 3 setup problem.
+Exit codes for build and run: 0 everything passes, 1 something still fails or is
+blocked, 2 a cap was hit or Ctrl-C (carry on with --resume), 3 setup problem.
 `;
 
-const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine', 'blueprint', 'dir', 'port', 'idle-minutes', 'samples']);
+// The text above is lined up for a command 21 characters wide (as "lightsout-harness xxx").
+const HELP_WIDTH = 21;
+
+/** The help, with every command written the way that works here (see lightsoutPrefix). */
+export function helpText(prefix = lightsoutPrefix()) {
+  const pad = ' '.repeat(Math.max(0, prefix.length - HELP_WIDTH));
+  // Lines that continue a one-line command's description line up under it.
+  return HELP_TEXT.split('\n').map((l) => (/^ {40}\S/.test(l) ? pad + l : l).split('$LH').join(prefix)).join('\n');
+}
+
+const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine', 'blueprint', 'dir', 'port', 'idle-minutes', 'samples', 'sessions', 'session-minutes', 'session-usd', 'tries']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -135,7 +172,7 @@ export async function main(argv = process.argv.slice(2)) {
     return 0;
   }
   if (flags.help || !cmd || cmd === 'help') {
-    console.log(HELP);
+    console.log(helpText());
     return 0;
   }
   try {
@@ -148,9 +185,14 @@ export async function main(argv = process.argv.slice(2)) {
       case 'init':
         init({ dryRun: !!flags['dry-run'], fable: !flags['no-fable'] });
         return 0;
+      case 'build':
       case 'run': {
         if (flags.ship && !SHIP_MODES.includes(flags.ship)) throw new Error(`--ship must be one of: ${SHIP_MODES.join(', ')}`);
         if (flags.engine !== undefined && !ENGINES.includes(flags.engine)) throw new Error(`--engine must be one of: ${ENGINES.join(', ')}`);
+        if (cmd === 'build' || !(flags.classic || flags.rounds !== undefined)) {
+          const b = await build(args.join(' '), buildOptions(flags));
+          return b.exit;
+        }
         const s = await run(args.join(' '), {
           minutes: num(flags.minutes, 'minutes'),
           usd: num(flags.usd, 'usd'),
@@ -168,7 +210,7 @@ export async function main(argv = process.argv.slice(2)) {
       case 'demo': {
         if (!args[0] || args[0] === 'list') {
           for (const [n, d] of Object.entries(DEMOS)) console.log(`${n.padEnd(14)} ${d.title}`);
-          console.log('\nRun one: npx lightsout-harness demo machine-shop');
+          console.log(`\nRun one: ${lightsoutCommand('demo machine-shop')}`);
           return 0;
         }
         if (flags.ship && !SHIP_MODES.includes(flags.ship)) throw new Error(`--ship must be one of: ${SHIP_MODES.join(', ')}`);
@@ -201,7 +243,7 @@ export async function main(argv = process.argv.slice(2)) {
         if (!root) throw new Error('This folder is not inside a git repository.');
         if (flags.background) {
           const url = await ensureDashboard(root, { idleMinutes: flags['idle-minutes'] ? Number(flags['idle-minutes']) : 720 });
-          console.log(url ? `Dashboard: ${url}  (running in the background; it updates itself)` : 'The dashboard did not start. Run it in the foreground to see why: npx lightsout-harness dashboard');
+          console.log(url ? `Dashboard: ${url}  (running in the background; it updates itself)` : `The dashboard did not start. Run it in the foreground to see why: ${lightsoutCommand('dashboard', { dir: root })}`);
           return url ? 0 : 1;
         }
         const cur = runningDashboard(root);
@@ -228,7 +270,7 @@ export async function main(argv = process.argv.slice(2)) {
         return 0;
       }
       case 'lessons': {
-        if (args[0] !== 'prune') throw new Error('Usage: lightsout-harness lessons prune');
+        if (args[0] !== 'prune') throw new Error(`Usage: ${lightsoutCommand('lessons prune')}`);
         const root = repoRoot(process.cwd());
         if (!root) throw new Error('This folder is not inside a git repository.');
         const before = loadLessons(root);
@@ -239,13 +281,37 @@ export async function main(argv = process.argv.slice(2)) {
       }
       default:
         console.error(`Unknown command "${cmd}".\n`);
-        console.log(HELP);
+        console.log(helpText());
         return EXIT.SETUP;
     }
   } catch (err) {
     console.error(`lightsout-harness: ${err.message}`);
     return err.exit ?? EXIT.SETUP;
   }
+}
+
+/** The options `build` takes from the command line. */
+export function buildOptions(flags) {
+  return {
+    dir: flags.dir,
+    resume: !!flags.resume,
+    fresh: !!flags.fresh,
+    stop: !!flags.stop,
+    start: flags['no-start'] ? false : undefined,
+    minutes: num(flags.minutes, 'minutes'),
+    usd: num(flags.usd, 'usd'),
+    sessions: num(flags.sessions, 'sessions'),
+    sessionMinutes: num(flags['session-minutes'], 'session-minutes'),
+    sessionUsd: num(flags['session-usd'], 'session-usd'),
+    tries: num(flags.tries, 'tries'),
+    ship: flags.ship,
+    allowDirty: !!flags['allow-dirty'],
+    noBranch: !!flags['no-branch'],
+    permissionMode: flags['permission-mode'],
+    engine: flags.engine,
+    blueprint: flags.blueprint,
+    claudeBin: flags.claude
+  };
 }
 
 async function graphCommand(sub, flags) {
@@ -284,7 +350,7 @@ async function graphCommand(sub, flags) {
       console.log(fs.readFileSync(path.join(PKG_ROOT, 'harness', 'neo4j', 'queries.cypher'), 'utf8'));
       return 0;
     default:
-      throw new Error('Usage: lightsout-harness graph [up | down | status | sync | rebuild | queries | bench]');
+      throw new Error(`Usage: ${lightsoutCommand('graph [up | down | status | sync | rebuild | queries | bench]')}`);
   }
 }
 
@@ -293,12 +359,13 @@ function blueprintCommand(args) {
   if (sub === 'list') {
     const all = listBlueprints();
     if (!all.length) console.log('No blueprints in this version.');
-    for (const b of all) console.log(`${b.name.padEnd(10)} ${b.title}${b.ops ? `  (MCP ops server: ${b.ops.tools.length} tools)` : ''}`);
-    if (all.length) console.log('\nUse one: npx lightsout-harness run --blueprint <name> "describe the plant or app"');
+    const width = Math.max(0, ...all.map((b) => b.name.length));
+    for (const b of all) console.log(`${b.name.padEnd(width)}  ${b.title}${b.ops ? `  (MCP ops server: ${b.ops.tools.length} tools)` : ''}`);
+    if (all.length) console.log(`\nUse one: ${lightsoutCommand('build --blueprint <name> "describe the app"')}\nLeave --blueprint out and build picks one when the request clearly fits.`);
     return 0;
   }
   if (sub === 'show') {
-    if (!name) throw new Error('Usage: lightsout-harness blueprint show <name>');
+    if (!name) throw new Error(`Usage: ${lightsoutCommand('blueprint show <name>')}`);
     const b = getBlueprint(name);
     console.log(`${b.name}: ${b.title}`);
     console.log(b.description);
@@ -310,5 +377,5 @@ function blueprintCommand(args) {
     console.log(fs.readFileSync(b.skillFile, 'utf8'));
     return 0;
   }
-  throw new Error('Usage: lightsout-harness blueprint list | blueprint show <name>');
+  throw new Error(`Usage: ${lightsoutCommand('blueprint list')} | ${lightsoutCommand('blueprint show <name>')}`);
 }

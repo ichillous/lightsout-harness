@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { DEFAULT_CONFIG, readJson } from '../../harness/hooks/lib/common.mjs';
 import { readNeo4jSettings, writeNeo4jSettings, createClient, markUp, markDown, SECRETS_DIR } from '../../harness/hooks/lib/neo4j.mjs';
+import { lh } from './launcher.mjs';
 
 export const NEO4J_DOCS = {
   docker: 'https://neo4j.com/docs/operations-manual/current/docker/introduction/',
@@ -97,14 +98,14 @@ export function rpmCommand(sudo = 'sudo ') {
 export function planNeo4jInstall({ os: kind, pm = null, docker = null, java = null, present = false, sudo = 'sudo ', sudoOk = true, zipVersion = DEFAULT_CONFIG.graph.neo4j.windowsZipVersion }) {
   if (docker === 'running') return { method: 'docker', action: 'present', note: 'Docker is running, so Neo4j runs in a container.' };
   if (present) return { method: 'native', action: 'present' };
-  const dockerHint = docker === 'installed' ? ' Or start Docker and run: npx lightsout-harness graph up' : '';
+  const dockerHint = docker === 'installed' ? ` Or start Docker and run: ${lh()} graph up` : '';
   if (kind === 'mac') {
     if (pm === 'brew') return { method: 'native', action: 'install', shell: 'posix', cmd: 'brew install neo4j' };
-    return { method: null, action: 'manual', note: `Install Docker Desktop or Homebrew, then run: npx lightsout-harness graph up.${dockerHint}` };
+    return { method: null, action: 'manual', note: `Install Docker Desktop or Homebrew, then run: ${lh()} graph up.${dockerHint}` };
   }
   if (kind === 'linux') {
     const cmd = pm === 'apt' ? aptCommand(sudo) : pm === 'dnf' ? rpmCommand(sudo) : null;
-    if (!cmd) return { method: null, action: 'manual', note: `Install Docker, or Neo4j from ${NEO4J_DOCS.linux}, then run: npx lightsout-harness graph up.${dockerHint}` };
+    if (!cmd) return { method: null, action: 'manual', note: `Install Docker, or Neo4j from ${NEO4J_DOCS.linux}, then run: ${lh()} graph up.${dockerHint}` };
     if (!sudoOk) return { method: null, action: 'manual', note: `Run this yourself (it asks for your password): ${cmd}${dockerHint}` };
     return { method: 'native', action: 'install', shell: 'posix', cmd };
   }
@@ -231,8 +232,8 @@ function newSettings(root, ncfg) {
   };
 }
 
-async function waitReady(settings, { fetchImpl, timeoutMs = 120000, poll = 1000 } = {}) {
-  const client = createClient({ url: settings.url, user: settings.user, password: settings.password, database: settings.database, timeoutMs: 5000, fetchImpl });
+async function waitReady(settings, { fetchImpl, timeoutMs = 120000, poll = 1000, root } = {}) {
+  const client = createClient({ url: settings.url, user: settings.user, password: settings.password, database: settings.database, timeoutMs: 5000, fetchImpl, root });
   const until = Date.now() + timeoutMs;
   let last = null;
   while (Date.now() < until) {
@@ -321,7 +322,7 @@ export async function graphUp(root, { cfg = {}, log = console.log, exec = defaul
   if (method === 'native' && !bins) method = docker === 'running' ? 'docker' : null;
   if (!method) method = docker === 'running' ? 'docker' : bins ? 'native' : null;
   if (!method) {
-    const line = docker === 'installed' ? 'Neo4j: Docker is installed but not running. Start Docker, then run: npx lightsout-harness graph up' : 'Neo4j is not installed. Run: npx lightsout-harness setup   (the harness keeps working on graph.json)';
+    const line = docker === 'installed' ? `Neo4j: Docker is installed but not running. Start Docker, then run: ${lh(root)} graph up` : `Neo4j is not installed. Run: ${lh(root)} setup   (the harness keeps working on graph.json)`;
     log(line);
     return { ok: false, method: null, line };
   }
@@ -346,7 +347,7 @@ export async function graphUp(root, { cfg = {}, log = console.log, exec = defaul
     markDown(root, 'start');
     return { ok: false, method, line };
   }
-  let ready = await waitReady(settings, { fetchImpl, timeoutMs: waitMs, poll });
+  let ready = await waitReady(settings, { fetchImpl, timeoutMs: waitMs, poll, root });
   if (!ready.ok && ready.auth) {
     // The saved password doesn't match the database (the secrets file was lost or replaced).
     // The graph is rebuilt from the code anyway, so start this repo's Neo4j over with a new password.
@@ -361,10 +362,10 @@ export async function graphUp(root, { cfg = {}, log = console.log, exec = defaul
       fs.rmSync(settings.home, { recursive: true, force: true });
       started = nativeUp(settings, { exec, bins, platform });
     }
-    ready = started.ok ? await waitReady(settings, { fetchImpl, timeoutMs: waitMs, poll }) : { ok: false, error: started.error };
+    ready = started.ok ? await waitReady(settings, { fetchImpl, timeoutMs: waitMs, poll, root }) : { ok: false, error: started.error };
   }
   if (!ready.ok) {
-    const line = `Neo4j did not answer: ${ready.error || 'unknown'}. The harness keeps working on graph.json. Try again: npx lightsout-harness graph up`;
+    const line = `Neo4j did not answer: ${ready.error || 'unknown'}. The harness keeps working on graph.json. Try again: ${lh(root)} graph up`;
     log(line);
     markDown(root, 'start');
     return { ok: false, method, line };
@@ -384,7 +385,7 @@ export function graphDown(root, { exec = defaultExec, onPath, platform = process
   }
   if (s.method === 'docker') {
     const r = exec('docker', ['stop', s.container], { timeout: 120000 });
-    log(r.status === 0 ? 'Neo4j: stopped. Your graph is kept; start it again with: npx lightsout-harness graph up' : 'Neo4j: Docker could not stop the container (it may already be stopped).');
+    log(r.status === 0 ? `Neo4j: stopped. Your graph is kept; start it again with: ${lh(root)} graph up` : 'Neo4j: Docker could not stop the container (it may already be stopped).');
     return { ok: true, stopped: r.status === 0 };
   }
   const bins = findNeo4jBin({ platform, onPath });
@@ -393,7 +394,7 @@ export function graphDown(root, { exec = defaultExec, onPath, platform = process
     exec('taskkill', ['/pid', fs.readFileSync(pidFile, 'utf8').trim(), '/T', '/F'], { timeout: 60000 });
     fs.rmSync(pidFile, { force: true });
   } else if (bins) exec(bins.neo4j, ['stop'], { env: { ...process.env, NEO4J_CONF: path.join(s.home, 'conf') }, timeout: 120000 });
-  log('Neo4j: stopped. Your graph is kept; start it again with: npx lightsout-harness graph up');
+  log(`Neo4j: stopped. Your graph is kept; start it again with: ${lh(root)} graph up`);
   return { ok: true, stopped: true };
 }
 
@@ -401,11 +402,11 @@ export function graphDown(root, { exec = defaultExec, onPath, platform = process
 export async function graphStatus(root, { fetchImpl, log = console.log } = {}) {
   const s = readNeo4jSettings(root);
   if (!s) {
-    const line = 'Neo4j: not set up for this repo (the harness uses .lightsout/graph.json). Set it up with: npx lightsout-harness graph up';
+    const line = `Neo4j: not set up for this repo (the harness uses .lightsout/graph.json). Set it up with: ${lh(root)} graph up`;
     log(line);
     return { ok: false, setUp: false, running: false, line };
   }
-  const client = createClient({ url: s.url, user: s.user, password: s.password, database: s.database, timeoutMs: 3000, fetchImpl });
+  const client = createClient({ url: s.url, user: s.user, password: s.password, database: s.database, timeoutMs: 3000, fetchImpl, root });
   let running = false;
   let counts = null;
   let error = null;
@@ -418,9 +419,9 @@ export async function graphStatus(root, { fetchImpl, log = console.log } = {}) {
   }
   const sync = readJson(path.join(root, '.lightsout', 'state', 'graph-sync.json'), null);
   log(`Neo4j: ${running ? 'up' : 'not answering'} · ${s.method || 'not started'} · ${s.url}`);
-  if (running) log(`  Neo4j Browser: ${s.url}/browser/  (user neo4j; saved queries: npx lightsout-harness graph queries)`);
+  if (running) log(`  Neo4j Browser: ${s.url}/browser/  (user neo4j; saved queries: ${lh(root)} graph queries)`);
   if (running) log(`  graph: ${counts.files} files, ${counts.symbols} symbols · last sync ${counts.syncedAt || 'never'}`);
-  else log(`  ${error || ''} Start it with: npx lightsout-harness graph up`.trim());
+  else log(`  ${error || ''} Start it with: ${lh(root)} graph up`.trim());
   if (sync) log(`  last sync run: ${sync.at} (${sync.backend}${sync.partial ? ', partial: more next time' : ''})`);
   log('  password: saved in .lightsout/secrets/neo4j.json (not shown)');
   return { ok: running, setUp: true, running, method: s.method, url: s.url, counts, error };

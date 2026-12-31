@@ -106,8 +106,9 @@ test('sdk engine: round cap exits 1, money cap exits 2 with a shrinking budget',
 });
 
 test('sdk engine: time cap aborts the query and exits 2', async () => {
-  // 0.15 min = 9 s: past the 5 s guard before a round, so the build starts and must be aborted.
-  const { dir, s } = await sdkFactory('hang', DEMO_FILES, { minutes: 0.15 });
+  // 0.3 min = 18 s: well past the 5 s guard before a round, even on a slow Windows runner where
+  // the plan stage took over 4 s, so the build round starts and must be aborted.
+  const { dir, s } = await sdkFactory('hang', DEMO_FILES, { minutes: 0.3 });
   try {
     assert.equal(s.exit, EXIT.CAP);
     assert.match(s.outcome, /time cap/);
@@ -155,12 +156,15 @@ test('sdk engine: error results and thrown errors fail the round without crashin
   }
 });
 
-test('sdk engine: the secret env never reaches Claude', async () => {
+test('sdk engine: the secret env and the parent session\'s CLAUDECODE never reach Claude', async () => {
   process.env.SECRET_TOKEN = 'do-not-leak';
+  const prevNested = process.env.CLAUDECODE;
+  process.env.CLAUDECODE = '1';
   try {
-    const { dir, calls } = await sdkFactory('green');
+    const { dir, s, calls } = await sdkFactory('green');
     try {
-      assert.ok(calls.every((c) => c.env.SECRET_TOKEN === null));
+      assert.equal(s.exit, EXIT.GREEN, s.outcome);
+      assert.ok(calls.length && calls.every((c) => c.env.SECRET_TOKEN === null && c.env.CLAUDECODE === null));
       for (const f of fs.readdirSync(path.join(dir, '.lightsout/runs'), { recursive: true })) {
         const abs = path.join(dir, '.lightsout/runs', String(f));
         if (fs.statSync(abs).isFile()) assert.ok(!fs.readFileSync(abs, 'utf8').includes('do-not-leak'), String(f));
@@ -170,6 +174,8 @@ test('sdk engine: the secret env never reaches Claude', async () => {
     }
   } finally {
     delete process.env.SECRET_TOKEN;
+    if (prevNested === undefined) delete process.env.CLAUDECODE;
+    else process.env.CLAUDECODE = prevNested;
   }
 });
 

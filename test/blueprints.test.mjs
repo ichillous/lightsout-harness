@@ -10,7 +10,7 @@ import { restore } from '../src/restore.mjs';
 import { run, EXIT } from '../src/run.mjs';
 import { parseArgs, main } from '../src/cli.mjs';
 import { planPrompt, buildPrompt } from '../src/lib/prompts.mjs';
-import { listBlueprints, getBlueprint, parseFrontmatter, mergeMcpJson, repoSkillPath, smokeCheck, OPS_SERVER_NAME } from '../src/lib/blueprints.mjs';
+import { listBlueprints, getBlueprint, parseFrontmatter, mergeMcpJson, repoSkillPath, smokeCheck, pickBlueprint, OPS_SERVER_NAME } from '../src/lib/blueprints.mjs';
 import { loadConfig, DEFAULT_CONFIG } from '../harness/hooks/lib/common.mjs';
 import * as fakeSdk from './fixtures/fake-sdk.mjs';
 
@@ -18,37 +18,70 @@ const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
 const exists = (dir, rel) => fs.existsSync(path.join(dir, rel));
 const gitOut = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
 const SKILL = '.claude/lightsout/blueprints/erp/SKILL.md';
+const ALL_BLUEPRINTS = ['erp', 'marketplace', 'ops-dashboard', 'saas'];
 const MODULES = ['plant-to-config', 'audit', 'items-units-boms', 'inventory', 'purchasing-receiving', 'production', 'sales-shipping', 'labels', 'invoices'];
 
-test('erp blueprint: valid frontmatter, every module file, each with states, invariants and tests, under 25 KB', () => {
+test('every blueprint: valid frontmatter, every module file with entities, states, invariants and tests, under 25 KB', () => {
   const all = listBlueprints();
-  assert.deepEqual(all.map((b) => b.name), ['erp']);
-  const bp = getBlueprint('erp');
-  const fm = parseFrontmatter(fs.readFileSync(bp.skillFile, 'utf8'));
-  assert.equal(fm.name, 'lightsout-blueprint-erp');
-  assert.ok(fm.description.length > 40);
-  assert.ok(bp.bytes < 25 * 1024, `${bp.bytes} bytes`);
-  const skill = fs.readFileSync(bp.skillFile, 'utf8');
-  for (const m of MODULES) {
-    const rel = `references/${m}.md`;
-    assert.ok(bp.files.includes(rel), rel);
-    assert.ok(skill.includes(`(${rel})`), `SKILL.md links ${rel}`);
-    const text = fs.readFileSync(path.join(bp.dir, rel), 'utf8');
-    assert.match(text, /## Tests/, rel);
-    assert.match(text, /`T-[\w-]+`/, rel);
-    if (!['plant-to-config', 'audit'].includes(m)) {
-      assert.match(text, /## Entities/, rel);
-      assert.match(text, /## Invariants/, rel);
+  assert.deepEqual(all.map((b) => b.name), ALL_BLUEPRINTS);
+  for (const bp of all) {
+    const fm = parseFrontmatter(fs.readFileSync(bp.skillFile, 'utf8'));
+    assert.equal(fm.name, `lightsout-blueprint-${bp.name}`);
+    assert.ok(fm.description.length > 40, bp.name);
+    assert.ok(bp.bytes < 25 * 1024, `${bp.name}: ${bp.bytes} bytes`);
+    assert.ok(bp.modules.length >= 6, `${bp.name} lists its modules`);
+    assert.ok(bp.keywords.length >= 5, `${bp.name} lists keywords for picking it`);
+    assert.match(bp.config, /\.config\.json$/);
+    const skill = fs.readFileSync(bp.skillFile, 'utf8');
+    for (const section of ['## Order of work', '## Rules for every module', '## Acceptance tests']) assert.ok(skill.includes(section), `${bp.name}: ${section}`);
+    assert.match(skill, /`T-core-1`/, bp.name);
+    const ids = new Set();
+    for (const m of bp.modules) {
+      const rel = `references/${m}.md`;
+      assert.ok(bp.files.includes(rel), `${bp.name}/${rel}`);
+      assert.ok(skill.includes(`(${rel})`), `${bp.name}: SKILL.md links ${rel}`);
+      const text = fs.readFileSync(path.join(bp.dir, rel), 'utf8');
+      assert.match(text, /## Tests/, rel);
+      for (const id of text.match(/`T-[\w-]+`/g) || []) {
+        assert.ok(!ids.has(id), `${bp.name}: ${id} is used twice`);
+        ids.add(id);
+      }
+      assert.ok(ids.size > 0, rel);
+      const isConfig = m.endsWith('-to-config');
+      if (isConfig) assert.match(text, /```json[\s\S]*"modules"[\s\S]*"roles"[\s\S]*```/, `${bp.name}/${rel}`);
+      if (!isConfig && m !== 'audit') {
+        assert.match(text, /## Entit(y|ies)/, `${bp.name}/${rel}`);
+        assert.match(text, /## Invariants/, `${bp.name}/${rel}`);
+        // erp keeps state tables only where a document moves (checked below); the newer packs have one per module.
+        if (bp.name !== 'erp') assert.match(text, /## .*states\n\| (\w+ )?from \| to \|/i, `${bp.name}/${rel} has a states table`);
+      }
     }
   }
+  const bp = getBlueprint('erp');
+  assert.deepEqual(bp.modules, MODULES);
   for (const m of ['purchasing-receiving', 'production', 'sales-shipping', 'invoices']) assert.match(fs.readFileSync(path.join(bp.dir, `references/${m}.md`), 'utf8'), /states/i, m);
-  assert.match(fs.readFileSync(path.join(bp.dir, 'references/plant-to-config.md'), 'utf8'), /```json[\s\S]*"modules"[\s\S]*"roles"[\s\S]*```/);
   assert.equal(bp.ops.dir, 'ops/mcp');
   assert.equal(bp.ops.tools.length, 11);
   assert.equal(repoSkillPath(bp), SKILL);
   assert.equal(smokeCheck(bp).cmd, `node .claude/lightsout/mcp-smoke.mjs ops/mcp/server.mjs --expect ${bp.ops.tools.join(',')}`);
+  for (const name of ['saas', 'marketplace', 'ops-dashboard']) assert.equal(getBlueprint(name).ops, null, `${name} has no ops server, so a run adds no mcp-smoke check`);
   assert.throws(() => getBlueprint('crm'), (err) => err.exit === EXIT.SETUP && /blueprint list/.test(err.message));
   assert.equal(DEFAULT_CONFIG.blueprint, null);
+});
+
+test('pickBlueprint: a plain request picks the pack it clearly fits, or none', () => {
+  const pick = (r) => (pickBlueprint(r) || {}).name || null;
+  assert.equal(pick('A booking app for a barbershop with online payments and reviews'), 'marketplace');
+  assert.equal(pick('A marketplace where tutors list lessons and students book them'), 'marketplace');
+  assert.equal(pick('A SaaS for dental clinics: each clinic signs up as a workspace, invites staff, picks a subscription'), 'saas');
+  assert.equal(pick('An internal tool where managers approve expense requests, import a CSV and see weekly reports'), 'ops-dashboard');
+  assert.equal(pick('20-person machine shop. We buy aluminum bar, machine brackets, ship UPS, print 4x6 Zebra labels.'), 'erp');
+  assert.equal(pick('a to-do list'), null);
+  assert.equal(pick(''), null);
+  assert.deepEqual(pickBlueprint('a booking marketplace').matched.sort(), ['booking', 'marketplace']);
+  // A tie is no clear fit.
+  const fake = [{ name: 'a', keywords: ['shop'] }, { name: 'b', keywords: ['shop'] }];
+  assert.equal(pickBlueprint('a shop', fake), null);
 });
 
 test('prompts name the blueprint skill and the ops server only when a blueprint is used', () => {
@@ -71,6 +104,10 @@ test('init copies the blueprints and the smoke check; no .mcp.json until the rep
     const s = init({ cwd: dir, log: silent });
     assert.ok(exists(dir, SKILL));
     assert.ok(exists(dir, '.claude/lightsout/blueprints/erp/references/labels.md'));
+    for (const name of ALL_BLUEPRINTS) assert.ok(exists(dir, `.claude/lightsout/blueprints/${name}/SKILL.md`), name);
+    // The copies run the CLI through the repo's launcher, not the plugin's folder.
+    assert.ok(!read(dir, SKILL).includes('CLAUDE_PLUGIN_ROOT'));
+    assert.match(read(dir, SKILL), /node \.lightsout\/bin\/lightsout\.mjs dashboard/);
     assert.ok(exists(dir, '.claude/lightsout/mcp-smoke.mjs'));
     assert.ok(!exists(dir, '.mcp.json'));
     assert.equal(s.mcp, 'none');

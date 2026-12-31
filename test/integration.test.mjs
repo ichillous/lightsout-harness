@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { makeRepo, cleanup, runHookScript, silent, DEMO_FILES, FAKE_CLAUDE } from './helpers.mjs';
@@ -233,7 +234,7 @@ test('run: green on the first build, ships, works on a lightsout branch, plans w
     assert.ok(exists(dir, `.lightsout/runs/${s.id}/report.md`));
     assert.match(gitOut(dir, 'log', '--format=%s'), /set up lightsout-harness/);
     // The dashboard line, live progress, a graph sync at the end of the round and the activity log.
-    assert.match(read(dir, `.lightsout/runs/${s.id}/report.md`), /\*\*Dashboard:\*\* run `npx lightsout-harness dashboard`/);
+    assert.match(read(dir, `.lightsout/runs/${s.id}/report.md`), /\*\*Dashboard:\*\* run `node \.lightsout\/bin\/lightsout\.mjs dashboard`/);
     const progress = JSON.parse(read(dir, `.lightsout/runs/${s.id}/progress.json`));
     assert.equal(progress.status, 'done');
     assert.equal(progress.exit, 0);
@@ -337,16 +338,25 @@ test('run: refuses a dirty tree, and the secret env never reaches Claude', async
   } finally {
     cleanup(dir);
   }
+  // Started from inside Claude Code: the fake, like real Claude Code, refuses to start if it inherits CLAUDECODE.
+  const prev = { CLAUDECODE: process.env.CLAUDECODE, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR };
   process.env.SECRET_TOKEN = 'do-not-leak';
+  process.env.CLAUDECODE = '1';
+  process.env.CLAUDE_PROJECT_DIR = os.tmpdir();
   try {
-    const { dir: d2, calls } = await factory('green');
+    const { dir: d2, s, calls } = await factory('green');
     try {
-      assert.ok(calls.every((c) => c.env.SECRET_TOKEN === null));
+      assert.equal(s.exit, EXIT.GREEN, s.outcome);
+      assert.ok(calls.length && calls.every((c) => c.env.SECRET_TOKEN === null && c.env.CLAUDECODE === null));
     } finally {
       cleanup(d2);
     }
   } finally {
     delete process.env.SECRET_TOKEN;
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 });
 

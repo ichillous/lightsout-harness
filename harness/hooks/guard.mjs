@@ -10,7 +10,10 @@ await runHook('guard', async (input, root) => {
     secrets: cfg.secrets,
     protect: cfg.protect,
     baseBranch: cfg.baseBranch,
-    runMode: process.env.LIGHTSOUT_RUN === '1'
+    runMode: process.env.LIGHTSOUT_RUN === '1',
+    // During `lightsout-harness build`, the session's role (builder, acceptance, spec, reviewer).
+    buildRole: process.env.LIGHTSOUT_RUN === '1' ? process.env.LIGHTSOUT_BUILD_ROLE || null : null,
+    hideAcceptance: !!(cfg.build && cfg.build.hideAcceptance)
   });
   if (verdict.decision === 'deny') {
     process.stdout.write(

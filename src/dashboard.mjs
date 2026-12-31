@@ -14,6 +14,7 @@ import { syncStatusPath, activityPath } from '../harness/hooks/lib/graph-sync.mj
 import { lessonsPath } from '../harness/hooks/lib/lessons.mjs';
 import { pidAlive } from '../harness/hooks/lib/sync-queue.mjs';
 import { localProvider, neo4jProvider, diskData } from './lib/graph-data.mjs';
+import { lightsoutPrefix } from './lib/launcher.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const ASSETS_DIR = path.join(PKG, 'harness', 'dashboard');
@@ -125,7 +126,7 @@ export async function startDashboard({ root, cfg, port, pollMs = 1000, idleMinut
     '/api/all': async () => {
       const d = diskData(root);
       const [summary, hotspots, coverage, commits] = await Promise.all([api['/api/summary'](), api['/api/hotspots'](), api['/api/coverage'](), cached('commits', () => provider((p) => p.commits()))]);
-      return { repo: path.basename(root), summary, hotspots, coverage, run: d.run, lessons: d.lessons, activity: { events: d.activity, sync: d.sync, commits }, at: new Date().toISOString() };
+      return { repo: path.basename(root), cmd: lightsoutPrefix({ dir: root }), summary, hotspots, coverage, run: d.run, lessons: d.lessons, activity: { events: d.activity, sync: d.sync, commits }, at: new Date().toISOString() };
     }
   };
 

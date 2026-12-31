@@ -53,7 +53,7 @@ from the source linked next to it. Where a fact could not be checked, it says so
   this machine.
 - **Our own dashboard, not NeoDash.** The open-source NeoDash is unsupported, and the supported one is
   for Enterprise. The harness serves its own zero-dependency page instead, and ships saved queries for
-  Neo4j Browser (`npx lightsout-harness graph queries`).
+  Neo4j Browser (`node .lightsout/bin/lightsout.mjs graph queries`).
 - **Uniqueness constraints on single properties** (`File.path`, `Symbol.id`, `Module.path`, `Commit.sha`,
   `Lesson.id`), plus indexes on `Symbol.lname`, `File.module`, `File.test`, `File.churn`. Node key and
   composite key constraints were avoided.
@@ -114,7 +114,7 @@ The graph exists so Claude builds against the real code instead of guessing. Two
 
 ### Measured (2026-12-23, this machine: 4-core Xeon 2.3 GHz, Node 22.24, Linux)
 
-`npx lightsout-harness graph bench` times the lookup on the current repo. Numbers below were taken with a
+`node .lightsout/bin/lightsout.mjs graph bench` times the lookup on the current repo. Numbers below were taken with a
 **fake Neo4j server** (the test fixture, answering from canned rows in a few ms) and with graph.json. They show
 the harness's own overhead, not a real Neo4j's query time, which is **not measured yet**.
 

@@ -24,4 +24,4 @@ Good rules are specific, testable and about this codebase. Bad rules: "be carefu
 Ask the `lightsout-lesson-reviewer` subagent to process the inbox. It checks the evidence, then appends verified lessons to `.lightsout/lessons.md` or logs rejected ones in `.lightsout/lessons-rejected.md`.
 
 ## Upkeep
-Run `npx lightsout-harness lessons prune` to drop expired lessons, merge duplicates and keep the file small. The retrieval hook only loads lessons whose folder tags match the files in play, about three at a time.
+Run `node "${CLAUDE_PLUGIN_ROOT}/cli/lightsout-harness.js" lessons prune` to drop expired lessons, merge duplicates and keep the file small. The retrieval hook only loads lessons whose folder tags match the files in play, about three at a time.
