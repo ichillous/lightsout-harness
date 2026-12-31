@@ -106,8 +106,9 @@ test('sdk engine: round cap exits 1, money cap exits 2 with a shrinking budget',
 });
 
 test('sdk engine: time cap aborts the query and exits 2', async () => {
-  // 0.15 min = 9 s: past the 5 s guard before a round, so the build starts and must be aborted.
-  const { dir, s } = await sdkFactory('hang', DEMO_FILES, { minutes: 0.15 });
+  // 0.3 min = 18 s: well past the 5 s guard before a round, even on a slow Windows runner where
+  // the plan stage took over 4 s, so the build round starts and must be aborted.
+  const { dir, s } = await sdkFactory('hang', DEMO_FILES, { minutes: 0.3 });
   try {
     assert.equal(s.exit, EXIT.CAP);
     assert.match(s.outcome, /time cap/);
