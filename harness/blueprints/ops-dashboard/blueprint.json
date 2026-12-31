@@ -1,0 +1,9 @@
+{
+  "name": "ops-dashboard",
+  "title": "Internal ops dashboard",
+  "skill": "SKILL.md",
+  "config": "app.config.json",
+  "modules": ["app-to-config", "audit", "roles-scopes", "data-import", "tables", "approvals", "reports"],
+  "keywords": ["internal tool", "back office", "back-office", "admin panel", "ops dashboard", "operations", "dashboard", "approvals", "approval", "sign-off", "expense", "requests", "import csv", "spreadsheet", "excel", "reports", "reporting", "filtered tables", "tracker", "case management", "retool"],
+  "ops": null
+}

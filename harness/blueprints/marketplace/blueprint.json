@@ -1,0 +1,9 @@
+{
+  "name": "marketplace",
+  "title": "Two-sided marketplace and bookings",
+  "skill": "SKILL.md",
+  "config": "app.config.json",
+  "modules": ["app-to-config", "audit", "accounts", "listings", "search", "orders-bookings", "payments", "reviews", "messaging", "disputes"],
+  "keywords": ["marketplace", "two-sided", "buyers and sellers", "sellers", "vendors", "hosts", "listings", "booking", "bookings", "appointments", "reservations", "schedule", "barbershop", "salon", "clinic", "rental", "freelancers", "gig", "reviews", "payouts", "airbnb", "etsy", "uber", "fiverr"],
+  "ops": null
+}

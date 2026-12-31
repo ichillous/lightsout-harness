@@ -45,7 +45,20 @@ function load(name) {
   const fm = parseFrontmatter(fs.readFileSync(skillFile, 'utf8')) || {};
   const files = listFiles(dir);
   const bytes = files.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
-  return { name, title: manifest.title || name, description: fm.description || '', skillName: fm.name, dir, skillFile, files, bytes, ops: manifest.ops || null };
+  return {
+    name,
+    title: manifest.title || name,
+    description: fm.description || '',
+    skillName: fm.name,
+    dir,
+    skillFile,
+    files,
+    bytes,
+    config: manifest.config || null,
+    modules: Array.isArray(manifest.modules) ? manifest.modules : [],
+    keywords: Array.isArray(manifest.keywords) ? manifest.keywords : [],
+    ops: manifest.ops || null
+  };
 }
 
 export function listBlueprints() {
@@ -63,6 +76,26 @@ export function getBlueprint(name) {
   const bp = all.find((b) => b.name === String(name || '').toLowerCase());
   if (!bp) throw Object.assign(new Error(`No blueprint named "${name}". Blueprints: ${all.map((b) => b.name).join(', ') || 'none'}. See them with: lightsout-harness blueprint list`), { exit: 3 });
   return bp;
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Pick the blueprint a plain-words request fits, from each blueprint's keywords, or null when none
+ * fits clearly (no keyword, or a tie). Pure, so `build` can call it before anything is written.
+ * Returns { name, score, matched } for the best one.
+ */
+export function pickBlueprint(request, all = listBlueprints()) {
+  const text = ` ${String(request || '').toLowerCase().replace(/\s+/g, ' ')} `;
+  const scored = all
+    .map((b) => {
+      const matched = b.keywords.filter((k) => new RegExp(`(^|[^a-z0-9])${escapeRe(k.toLowerCase())}s?([^a-z0-9]|$)`).test(text));
+      return { name: b.name, score: matched.length, matched };
+    })
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  if (!scored.length || scored[0].score === 0) return null;
+  if (scored[1] && scored[1].score === scored[0].score) return null;
+  return scored[0];
 }
 
 /** The SKILL.md path inside a repo, as the prompts name it. */

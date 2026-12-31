@@ -1,0 +1,9 @@
+{
+  "name": "saas",
+  "title": "Multi-tenant SaaS",
+  "skill": "SKILL.md",
+  "config": "app.config.json",
+  "modules": ["app-to-config", "audit", "tenancy", "auth", "roles-invites", "billing", "admin"],
+  "keywords": ["saas", "multi-tenant", "multitenant", "tenant", "organizations", "workspaces", "teams sign up", "b2b", "subscription", "plans", "pricing tiers", "seats", "invite", "admin console", "crm", "project management", "helpdesk", "platform for companies"],
+  "ops": null
+}

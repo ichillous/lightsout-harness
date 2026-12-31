@@ -10,6 +10,7 @@ import { detectAll } from './lib/detect.mjs';
 import { ChangeSet } from './lib/backup.mjs';
 import { mergeSettings, mergeClaudeMd, mergeGitignore } from './lib/merge.mjs';
 import { BLUEPRINTS_DIR, REPO_BLUEPRINTS, REPO_SMOKE, SMOKE_SOURCE, mcpJsonFor } from './lib/blueprints.mjs';
+import { forRepo, harnessState, REPO_CMD, LAUNCHER, LAUNCHER_SH, LAUNCHER_CMD, LAUNCHER_SOURCE, LAUNCHER_SH_SOURCE, LAUNCHER_CMD_SOURCE, HARNESS_STATE } from './lib/launcher.mjs';
 
 export const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const VERSION = readJson(path.join(PKG_ROOT, 'package.json'), {}).version || '0.0.0';
@@ -23,6 +24,23 @@ function listFiles(dir, base = dir) {
   }
   return out.sort();
 }
+
+/**
+ * Skills that only make sense as plugin skills keep a short name there (`/lightsout-harness:build`)
+ * and get a lightsout- prefix in a repo, so they don't clash with the repo's own skills.
+ */
+const REPO_SKILL_NAMES = { build: 'lightsout-build' };
+
+/** Where a harness skill file goes in a repo, and its text there. */
+export function repoSkill(rel, text) {
+  const [dir, ...rest] = rel.split('/');
+  const name = REPO_SKILL_NAMES[dir];
+  if (!name) return [`.claude/skills/${rel}`, forRepo(text)];
+  return [`.claude/skills/${[name, ...rest].join('/')}`, forRepo(text).replace(new RegExp(`^name: ${dir}$`, 'm'), `name: ${name}`)];
+}
+
+/** Markdown the harness ships gets repo commands; everything else is copied byte for byte. */
+const textFor = (rel, buf) => (/\.md$/.test(rel) ? forRepo(buf.toString('utf8')) : buf);
 
 /** The config file init writes: detected values over defaults, the person's own values over both. */
 export function buildConfig(existing, detected) {
@@ -75,17 +93,22 @@ export function init({ cwd = process.cwd(), dryRun = false, fable = true, log = 
   for (const rel of listFiles(path.join(H, 'agents'))) {
     let text = fs.readFileSync(path.join(H, 'agents', rel), 'utf8');
     if (rel === 'lightsout-oracle.md' && config.models.oracle !== 'fable') text = text.replace(/^model: fable$/m, `model: ${config.models.oracle}`);
-    cs.write(`.claude/agents/${rel}`, text);
+    cs.write(`.claude/agents/${rel}`, forRepo(text));
   }
 
-  // Skills.
-  for (const rel of listFiles(path.join(H, 'skills'))) cs.write(`.claude/skills/${rel}`, fs.readFileSync(path.join(H, 'skills', rel)));
+  // Skills, with commands that run through the repo's launcher instead of the plugin's folder.
+  for (const rel of listFiles(path.join(H, 'skills'))) cs.write(...repoSkill(rel, fs.readFileSync(path.join(H, 'skills', rel), 'utf8')));
+
+  // The launcher: runs this computer's copy of the harness, so no command needs npm.
+  cs.write(LAUNCHER, LAUNCHER_SOURCE);
+  cs.write(LAUNCHER_SH, LAUNCHER_SH_SOURCE);
+  cs.write(LAUNCHER_CMD, LAUNCHER_CMD_SOURCE);
 
   // Saved queries for Neo4j Browser (the same views as the dashboard).
   for (const rel of listFiles(path.join(H, 'neo4j'))) cs.write(`.claude/lightsout/neo4j/${rel}`, fs.readFileSync(path.join(H, 'neo4j', rel)));
 
   // Blueprints (app skill packs) and the harness's own MCP smoke check, both in the protected folder.
-  if (fs.existsSync(BLUEPRINTS_DIR)) for (const rel of listFiles(BLUEPRINTS_DIR)) cs.write(`${REPO_BLUEPRINTS}/${rel}`, fs.readFileSync(path.join(BLUEPRINTS_DIR, rel)));
+  if (fs.existsSync(BLUEPRINTS_DIR)) for (const rel of listFiles(BLUEPRINTS_DIR)) cs.write(`${REPO_BLUEPRINTS}/${rel}`, textFor(rel, fs.readFileSync(path.join(BLUEPRINTS_DIR, rel))));
   cs.write(REPO_SMOKE, fs.readFileSync(SMOKE_SOURCE));
 
   // The app's MCP ops server, registered only when the repo already has one. Merged, never clobbered.
@@ -95,7 +118,7 @@ export function init({ cwd = process.cwd(), dryRun = false, fable = true, log = 
   // Settings, CLAUDE.md, .gitignore: merged, never replaced.
   cs.write('.claude/settings.json', JSON.stringify(mergeSettings(settings), null, 2) + '\n');
   const claudeMdPath = path.join(root, 'CLAUDE.md');
-  const block = fs.readFileSync(path.join(H, 'templates', 'claude-md-block.md'), 'utf8');
+  const block = forRepo(fs.readFileSync(path.join(H, 'templates', 'claude-md-block.md'), 'utf8'));
   cs.write('CLAUDE.md', mergeClaudeMd(fs.existsSync(claudeMdPath) ? fs.readFileSync(claudeMdPath, 'utf8') : '', block));
   const giPath = path.join(root, '.gitignore');
   cs.write('.gitignore', mergeGitignore(fs.existsSync(giPath) ? fs.readFileSync(giPath, 'utf8') : ''));
@@ -106,6 +129,19 @@ export function init({ cwd = process.cwd(), dryRun = false, fable = true, log = 
   if (!fs.existsSync(path.join(root, '.lightsout', 'lessons', 'inbox'))) cs.write('.lightsout/lessons/inbox/.gitkeep', '');
 
   const manifest = cs.save({ kind: 'init', version: VERSION });
+
+  if (!dryRun) {
+    // The shell shim must be executable (a no-op on Windows). Git keeps the bit for teammates.
+    try {
+      fs.chmodSync(path.join(root, LAUNCHER_SH), 0o755);
+    } catch {
+      // a file system without modes
+    }
+    // Which copy of the harness this computer has, for the launcher. Not committed (.lightsout/state/).
+    const stateFile = path.join(root, HARNESS_STATE);
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+    fs.writeFileSync(stateFile, harnessState(PKG_ROOT, VERSION));
+  }
 
   let graphFiles = 0;
   if (!dryRun) {
@@ -128,11 +164,12 @@ function printSummary(s, log) {
   log(`  checks:      ${s.checks.length ? s.checks.map((c) => c.cmd).join('  |  ') : 'none found (the first run will propose them)'}`);
   log(`  files:       ${s.created.length} added, ${s.modified.length} changed`);
   if (s.modified.length) log(`  changed:     ${s.modified.join(', ')}`);
-  if (s.backupId) log(`  backup:      .lightsout/backups/${s.backupId}  (undo with: npx lightsout-harness restore ${s.backupId})`);
-  if (!s.dryRun) log(`  code graph:  ${s.graphFiles} files indexed${s.neo4j ? ', Neo4j is set up for this repo' : ' (for Neo4j and the live dashboard: npx lightsout-harness graph up)'}`);
+  if (s.backupId) log(`  backup:      .lightsout/backups/${s.backupId}  (undo with: ${REPO_CMD} restore ${s.backupId})`);
+  if (!s.dryRun) log(`  code graph:  ${s.graphFiles} files indexed${s.neo4j ? ', Neo4j is set up for this repo' : ` (for Neo4j and the live dashboard: ${REPO_CMD} graph up)`}`);
   if (s.mcp === 'registered') log('  ops server:  lightsout-ops is in .mcp.json, so Claude Code can run the app over MCP');
   if (s.mcp === 'invalid') log('  ops server:  .mcp.json is not valid JSON, so init left it alone. Fix it, then run init again.');
   log('');
-  log('Next: open Claude Code in this repo and work as usual, or run the factory:');
-  log('  npx lightsout-harness run "describe what to build"');
+  log('Next: open Claude Code in this repo and work as usual, or run the factory from this folder:');
+  log(`  ${REPO_CMD} build "describe what to build"`);
+  log(`  (Mac and Linux can also type .lightsout/bin/lightsout, Windows .lightsout\\bin\\lightsout)`);
 }
