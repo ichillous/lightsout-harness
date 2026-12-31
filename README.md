@@ -37,13 +37,29 @@ npx -y github:ichillous/lightsout-harness build "A booking app for a barbershop 
 
 No one approves a plan. The only things that stop it are green checks or a cap you set.
 
+### Build options
+
+| Option | What it does |
+| --- | --- |
+| `--dir <folder>` | Build there (made if missing) instead of the current folder. |
+| `--resume` | Carry on after a cap, a crash or Ctrl-C. Running `build` again in the same folder does the same. |
+| `--fresh` | Start over. The old plan is moved aside, not deleted. |
+| `--stop` | Stop the app a finished build left running. |
+| `--no-start` | Don't leave the app running at the end. |
+| `--blueprint <name>` | Start from a tested design (below). `none` starts from zero. |
+| `--minutes <n>`, `--usd <n>`, `--sessions <n>` | Caps for this one `build` command. Defaults: 480 minutes, $150, 300 Claude sessions. `--resume` starts with a fresh allowance. |
+| `--session-minutes <n>`, `--session-usd <n>` | Caps for one Claude session. Defaults: 45 minutes, $10. |
+| `--tries <n>` | Fix tries per feature before it is marked blocked. Default 3. |
+
+`run` is another name for `build`. `run --classic` (or `run` with `--rounds`) keeps the older loop: one plan, one build session and a fix loop for a change to an existing repo, with caps of 60 minutes, $20 and 6 rounds. You can start `build` from inside Claude Code: its own Claude sessions start clean.
+
 ## Honest status
 
 This is new. The factory loop is tested end to end with a fake Claude, on Mac, Windows and Linux, but **no big real app has been built with it yet**. Expect rough edges on the first real builds, and [tell us what broke](https://github.com/ichillous/lightsout-harness/issues).
 
 ## Blueprints: start from a tested design
 
-A blueprint is a skill pack Claude reads before it builds a kind of app: every module's fields, its states, the rules that must always hold, and the tests to write first. Add `--blueprint <name>` (the build skill adds one when your paragraph clearly fits).
+A blueprint is a skill pack Claude reads before it builds a kind of app: every module's fields, its states, the rules that must always hold, and the tests to write first. When your paragraph clearly fits one, `build` uses it and says so in one line (for example, a barbershop booking app gets `marketplace`). To choose, add `--blueprint <name>`; `--blueprint none` starts from zero.
 
 | Blueprint | For |
 | --- | --- |
@@ -62,9 +78,9 @@ The package is not on npm yet, so `npx lightsout-harness` doesn't work. These do
 | --- | --- |
 | Claude Code, with the plugin | `/lightsout-harness:build ...`, or just ask Claude (the skills know where the CLI is) |
 | Any terminal | `npx -y github:ichillous/lightsout-harness <command>` |
-| A repo set up with `init` | `node .lightsout/bin/lightsout.mjs <command>` |
+| A repo set up with `init` | `node .lightsout/bin/lightsout.mjs <command>`, from the repo's top folder |
 
-Commands: `build`, `setup`, `init`, `doctor`, `dashboard`, `graph`, `blueprint`, `demo`, `restore`, `context`, `lessons`. Full list: [docs/reference.md#commands](docs/reference.md#commands).
+Every hint the harness prints uses the form that works where you are. Commands: `build`, `setup`, `init`, `doctor`, `dashboard`, `graph`, `blueprint`, `demo`, `restore`, `context`, `lessons`. Full list: [docs/reference.md#commands](docs/reference.md#commands).
 
 Want the setup committed to one repo, so your whole team gets it? Run `npx -y github:ichillous/lightsout-harness init` there. It also writes the launcher in `.lightsout/bin/`. If both the plugin and `init` are there, the plugin's hooks step aside in that repo, so nothing runs twice.
 
@@ -167,7 +183,8 @@ These hosts are also listed under `network.hosts` in `.claude-plugin/plugin.json
 
 ## Safety, in short
 
-- **Secrets.** The guard hook and deny rules in `.claude/settings.json` stop Claude from reading `.env` files, keys and certificates. During a run, Claude Code starts with secret-looking environment variables removed (anything named like `*TOKEN*`, `*SECRET*`, `*PASSWORD*` or `*API_KEY*`). Only what Claude needs to sign in, plus what you list in `secrets.passEnv`, gets through. Check output and run logs are redacted.
+- **Secrets.** The guard hook and deny rules in `.claude/settings.json` stop Claude from reading `.env` files, keys and certificates. During `build` and `run`, Claude Code starts with secret-looking environment variables removed (anything named like `*TOKEN*`, `*SECRET*`, `*PASSWORD*` or `*API_KEY*`). Only what Claude needs to sign in, plus what you list in `secrets.passEnv`, gets through. The variables of a Claude Code session you started it from (like `CLAUDECODE`) are left out too. Check output and run logs are redacted.
+- **Factory files are locked.** During `build` and `run`, Claude can't edit `.lightsout/config.json`, `.claude/settings.json`, `.claude/lightsout/` or the launcher in `.lightsout/bin/`.
 - **Backups.** Before `init` changes any file, it copies the original to `.lightsout/backups/<id>/`.
 - **Undo init:** `node .lightsout/bin/lightsout.mjs restore`. This puts changed files back and removes added ones. Files that grew since setup, like your lessons, are kept in the backup folder instead of being deleted.
 - **Undo a run:** `node .lightsout/bin/lightsout.mjs restore --run <id>`. This switches back to the branch you started from. The run's branch is kept unless you add `--delete-branch`.
@@ -180,7 +197,7 @@ These hosts are also listed under `network.hosts` in `.claude-plugin/plugin.json
 - The grounding check proves only what it can see on disk: JavaScript and TypeScript fully, Python imports only, other languages not yet. It is tuned to flag nothing it can't prove, so it can miss things. How much it lowers made-up code in real sessions is not measured yet.
 - Neo4j Community Edition is one server (no cluster), licensed GPL v3. The harness only installs and talks to it; it doesn't ship Neo4j's code, and the harness stays MIT. Windows without Docker needs Java 21. Linux without Docker or apt/yum gets a link. See [docs/neo4j.md](docs/neo4j.md).
 - **No big real build is proven yet.** The factory loop is tested with a fake Claude and a fake Agent SDK, and the blueprints are checked for shape, not by a finished app built from each. The first real big builds will find problems. Please report them in [Issues](https://github.com/ichillous/lightsout-harness/issues).
-- Big builds use a lot of your Claude plan. Caps stop a build; `build --resume` carries on later.
+- Big builds use a lot of your Claude plan. Caps stop a build (by default 480 minutes, $150 or 300 sessions per `build` command); `build --resume` carries on later.
 - Lights-out only works as well as your checks. Weak tests mean weak proof. That's why the plan writes the acceptance tests first.
 - Auto-merge needs it to be turned on for the repository (GitHub) or a green build status (Bitbucket). Otherwise the pull request stays open and the run report says so.
 

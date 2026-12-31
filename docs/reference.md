@@ -13,21 +13,52 @@ The package is not on npm yet, so `npx lightsout-harness` does not work. Use one
 | A terminal, in a repo that ran `init` | `node .lightsout/bin/lightsout.mjs <command>`; on Mac and Linux also `.lightsout/bin/lightsout <command>`, on Windows `.lightsout\bin\lightsout <command>` |
 | A checkout of this repo | `node cli/lightsout-harness.js <command>` |
 
-The repo launcher (`.lightsout/bin/`) is written by `init` and is safe to commit: it holds no path from your computer. It runs the first copy it finds: `LIGHTSOUT_HOME`, the copy that last ran `init` here (recorded in `.lightsout/state/harness.json`, not committed), the newest Claude Code plugin copy under `~/.claude/plugins`, and last `npx -y github:ichillous/lightsout-harness`. Once the package is published to npm, `npx lightsout-harness <command>` will work too.
+The repo launcher (`.lightsout/bin/`) is written by `init` and is safe to commit: it holds no path from your computer. It runs the first copy it finds: `LIGHTSOUT_HOME`, the copy that last ran `init` here (recorded in `.lightsout/state/harness.json`, not committed), the Claude Code plugin (the copy its session hook notes in that same file, else the newest one under `~/.claude/plugins`), and last `npx -y github:ichillous/lightsout-harness`. Once the package is published to npm, `npx lightsout-harness <command>` will work too.
+
+Every hint the harness prints (in the terminal, to Claude, on the dashboard, in reports) uses the form that works there: the repo launcher when the repo has one, else the plugin's own copy, else the GitHub form.
 
 Below, commands are written in the repo form. Use the GitHub form for `setup`, `init` and `demo`, which run before a repo is set up.
 
 ## How `build` works
 
-`build "<plain paragraph>"` builds a whole app in the current folder (it runs `git init` if the folder isn't a repo yet). `run` is another name for it.
+`build "<plain paragraph>"` builds a whole app in the current folder, or in `--dir <folder>` (made if missing). It runs `git init` and makes a first commit if the folder isn't a repo yet, picks a stack for an empty folder, and sets up the harness. In a repo you already have, it works on a new `lightsout/build-<id>` branch and refuses to start on uncommitted changes (`--allow-dirty` to go anyway).
 
-1. **Spec.** A spec session turns the paragraph into `.lightsout/build/spec.md` and `.lightsout/build/features.json`. A blueprint (`--blueprint <name>`) gives it a tested design to start from.
-2. **Locked checks.** A separate session writes the acceptance checks. The builder sessions can't change them.
+1. **Spec.** A spec session turns the paragraph into `.lightsout/build/spec.md` and `.lightsout/build/features.json`.
+2. **Locked checks.** A separate tester session writes the acceptance checks from the spec. The builder sessions can't change them, or `features.json`, `state.json` and `app.json`.
 3. **One feature at a time.** Each feature gets a fresh Claude session, test first, grounded in the code graph.
-4. **The harness is the judge.** The harness itself, not Claude, starts the app and runs the checks. A feature passes only when they pass. It gets up to 3 fix tries, then it is marked blocked with the reason, and the build moves on.
-5. **Milestone reviews** look at the whole app at set points, not just the last feature.
-6. **Resume.** A stop, a cap or a sleeping computer loses nothing: `build --resume` picks up where it stopped.
-7. **The end.** The app is left running at a localhost address, and `.lightsout/build/REPORT.md` says what passed, what is blocked and why, and anything only you can do.
+4. **The harness is the judge.** The harness itself, not Claude, runs the project checks, starts the app on a free port, waits for it to answer, and runs the feature's check plus every earlier one that passed. A feature passes only when they all pass. It gets up to 3 tries; then the tester looks at its own check once, and after that the feature is blocked with the reason and the build moves on.
+5. **Milestone reviews** look at the whole app at set points, not just the last feature. Blockers they find become fix work.
+6. **Resume.** A stop, a cap, Ctrl-C or a sleeping computer loses nothing: the state is saved before and after every step, and `build --resume` (or `build` again in the same folder) picks up where it stopped.
+7. **The end.** The app is left running at a localhost address, and `.lightsout/build/REPORT.md` says what passed, what is blocked and why, and anything only you can do. With a git remote, it also opens a pull request.
+
+`build` with a new paragraph in a finished folder adds to the app. `build` with no paragraph in a finished folder starts the app again.
+
+### Blueprint
+
+When a new build's paragraph clearly fits a blueprint, `build` uses it and says so in one line, for example: `Using the marketplace blueprint, because the request says "booking", "barbershop". To build without it, add --blueprint none.` The pick is saved, so `--resume` keeps it. `--blueprint <name>` (or `"blueprint"` in `.lightsout/config.json`) chooses one; `--blueprint none` starts from zero. See [Blueprints](#blueprints).
+
+### Options
+
+| Option | What it does |
+| --- | --- |
+| `--dir <folder>` | Build there (made if missing) instead of the current folder. |
+| `--resume` | Carry on after a cap, a crash or Ctrl-C. |
+| `--fresh` | Start over. The old `.lightsout/build/` is moved aside to `.lightsout/build-old-<time>/`. |
+| `--stop` | Stop the app a finished build left running. |
+| `--no-start` | Don't leave the app running at the end. |
+| `--minutes <n>`, `--usd <n>`, `--sessions <n>` | Caps for this `build` command: 480 minutes, $150 and 300 Claude sessions by default. Each command gets its own allowance, so `--resume` starts fresh. |
+| `--session-minutes <n>`, `--session-usd <n>` | Caps for one Claude session: 45 minutes and $10 by default. |
+| `--tries <n>` | Tries per feature before it is blocked. Default 3. |
+| `--blueprint <name \| none>` | Choose the blueprint, or none. |
+| `--ship <mode>`, `--engine sdk\|cli`, `--permission-mode <mode>`, `--allow-dirty`, `--no-branch` | As for `run --classic`, below. |
+
+The same caps live in `.lightsout/config.json` under `build` (`session`, `total`, `maxTries`). Exit codes: `0` everything passes, `1` something still fails or is blocked, `2` a cap was hit or Ctrl-C (carry on with `--resume`), `3` a setup problem.
+
+`run` is another name for `build`. `run --classic` (or `run` with `--rounds`) keeps the older single-session loop described below.
+
+You can start `build` from inside Claude Code. Both engines start each Claude session without the variables of the session you started it from (`CLAUDECODE`, `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT` and the like), so Claude Code doesn't refuse to start, and each session works on the build's own folder.
+
+**Not proven yet:** the build loop is tested end to end with a fake Claude and a fake Agent SDK. No big real app has been built with it yet.
 
 ## What `init` adds
 
@@ -54,7 +85,7 @@ Running `init` again updates everything in place. Your own settings, hooks, deny
 
 ## The fix loop, caps and engines
 
-This is how the harness works on one piece of work, in 0.3.0 the whole of `run`. `build` uses the same rails for each feature. Run `node .lightsout/bin/lightsout.mjs help` for the flags your copy has.
+This is `run --classic`: one piece of work in an existing repo, in one session, the whole of `run` before 0.4.0. `build` uses the same rails for each feature. Run `node .lightsout/bin/lightsout.mjs help` for the flags your copy has.
 
 ```mermaid
 flowchart LR
@@ -84,17 +115,17 @@ flowchart LR
 | The time cap or the money cap is reached | `2` |
 | Something is missing (no repo, no Claude Code, no checks) | `3` |
 
-The defaults are 60 minutes, $20 and 6 rounds. Change them in `.lightsout/config.json` or per run:
+The defaults for `run --classic` are 60 minutes, $20 and 6 rounds (`caps` in `.lightsout/config.json`). Change them per run:
 
 ```bash
-node .lightsout/bin/lightsout.mjs run "add CSV export to the orders page" --minutes 90 --usd 30 --rounds 8
+node .lightsout/bin/lightsout.mjs run --classic "add CSV export to the orders page" --minutes 90 --usd 30 --rounds 8
 ```
 
 The money cap is passed to Claude on every call, with what's left (`--max-budget-usd`, or `maxBudgetUsd` in the SDK). The time cap kills the whole process tree, on Windows too. Each run writes `.lightsout/runs/<id>/report.md` with every call, its cost and the check results.
 
 ### Engines: Agent SDK or CLI
 
-`run` can talk to Claude two ways. Both use the same models, caps, checks, hooks and exit codes.
+`build` and `run` can talk to Claude two ways. Both use the same models, caps, checks, hooks and exit codes.
 
 | Engine | How | When |
 | --- | --- | --- |
@@ -105,10 +136,10 @@ The SDK is optional, so the harness still installs nothing extra. To use it:
 
 ```bash
 npm install @anthropic-ai/claude-agent-sdk   # in your repo
-node .lightsout/bin/lightsout.mjs run "..." --engine sdk # or set "engine": "sdk" in .lightsout/config.json
+node .lightsout/bin/lightsout.mjs build "..." --engine sdk # or set "engine": "sdk" in .lightsout/config.json
 ```
 
-`--engine cli` (or `"engine": "cli"`) forces the CLI. With `--engine sdk` and no SDK installed, the run stops with exit code `3` and says what to install.
+`--engine cli` (or `"engine": "cli"`) forces the CLI. With `--engine sdk` and no SDK installed, it stops with exit code `3` and says what to install.
 
 ### It can't cheat to get green
 
@@ -177,7 +208,7 @@ A live, read-only page for the owner and the team, on this computer only:
 - **Build progress**: the current `run`, its rounds, check results, money, time and round caps.
 - **Lessons learned** and **recent activity** (syncs, rounds, commits).
 
-It refreshes itself every time the graph syncs, so during a build it changes as Claude writes code, and after the build it stays current as you work. `run` starts it in the background and puts its address in `report.md`. Dark and light themes, keyboard navigation, and a menu button on phones. No outside requests: plain HTML, CSS and JS served by the harness.
+It refreshes itself every time the graph syncs, so during a build it changes as Claude writes code, and after the build it stays current as you work. `build` and `run` start it in the background and print its address (`run --classic` also puts it in `report.md`). Dark and light themes, keyboard navigation, and a menu button on phones. No outside requests: plain HTML, CSS and JS served by the harness.
 
 ## Blueprints
 
@@ -196,14 +227,14 @@ Payments and email are "ready, off until keys": the app works fully without them
 node .lightsout/bin/lightsout.mjs blueprint list
 node .lightsout/bin/lightsout.mjs blueprint show saas
 node .lightsout/bin/lightsout.mjs build --blueprint marketplace "A booking app for a barbershop with three barbers ..."
-node .lightsout/bin/lightsout.mjs run --blueprint erp "20-person machine shop. We buy aluminum bar, machine brackets, ship UPS, print 4x6 Zebra labels."
+node .lightsout/bin/lightsout.mjs build --blueprint erp "20-person machine shop. We buy aluminum bar, machine brackets, ship UPS, print 4x6 Zebra labels."
 ```
 
-Or set `"blueprint": "<name>"` in `.lightsout/config.json`. Each blueprint also lists keywords in its `blueprint.json`; `pickBlueprint(request)` in `src/lib/blueprints.mjs` uses them to say which pack a plain request clearly fits, or none.
+Or set `"blueprint": "<name>"` in `.lightsout/config.json`. Leave both out and a new `build` uses the pack its paragraph clearly fits, and says which in one line: each blueprint lists keywords in its `blueprint.json`, and `pickBlueprint(request)` in `src/lib/blueprints.mjs` picks the one with the most matches, or none on a tie or no match. `--blueprint none` turns that off.
 
 With a blueprint:
 
-1. `init` puts every pack in `.claude/lightsout/blueprints/` (protected: a run can't edit it).
+1. `init` puts every pack in `.claude/lightsout/blueprints/` (protected: a build or run can't edit it).
 2. The plan and build prompts tell Claude to read it first.
 3. For `erp`, before the first build round the harness copies the MCP ops server into `ops/mcp/` (only if it isn't there) and adds a check, `mcp-smoke`, that starts the server and lists its tools. The work isn't green until that passes too. The other packs have no ops server yet.
 
@@ -290,6 +321,7 @@ The context hook loads only the lessons whose folder tags match the files in pla
     { "name": "e2e", "cmd": "npm run e2e", "needsEnv": ["DATABASE_URL"] }
   ],
   "caps": { "minutes": 60, "usd": 20, "rounds": 6 },
+  "build": { "maxTries": 3, "session": { "minutes": 45, "usd": 10 }, "total": { "minutes": 480, "usd": 150, "sessions": 300 } },
   "models": { "plan": "opus", "build": "sonnet", "scout": "haiku", "oracle": "fable" },
   "ship": "pr-automerge",
   "permissionMode": "auto",
@@ -300,6 +332,7 @@ The context hook loads only the lessons whose folder tags match the files in pla
 }
 ```
 
+- `caps` are for `run --classic`. `build` uses `build`: `session` caps one Claude session, `total` caps one `build` command.
 - A check with `needsEnv` is skipped, not failed, when those variables aren't set. It needs a service, not a code fix.
 - No Fable on your plan? Run `npx -y github:ichillous/lightsout-harness init --no-fable` and the oracle uses Opus.
 
@@ -309,8 +342,9 @@ The context hook loads only the lessons whose folder tags match the files in pla
 | --- | --- |
 | `setup [--full] [--dry-run] [--no-sign-in] [--no-init]` | Get this computer ready: install what's missing, sign in, add the setup to this repo. |
 | `init [--dry-run] [--no-fable]` | Add or update the setup. |
-| `build "<the app, in plain words>" [--blueprint name]` / `build --resume` | Build a whole app, feature by feature, and leave it running. See "How `build` works". |
-| `run "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--engine sdk\|cli] [--blueprint name] [--allow-dirty] [--no-branch]` | Run the factory (the 0.3.0 flags; `run` is another name for `build`). |
+| `build "<the app, in plain words>" [--dir folder] [--blueprint name\|none] [--minutes n] [--usd n] [--sessions n] [--session-minutes n] [--session-usd n] [--tries n] [--no-start]` / `build --resume` / `build --fresh` / `build --stop` | Build a whole app, feature by feature, and leave it running. See "How `build` works". |
+| `run ...` | Another name for `build`. |
+| `run --classic "<request>" [--minutes n] [--usd n] [--rounds n] [--ship mode] [--engine sdk\|cli] [--blueprint name] [--allow-dirty] [--no-branch]` | The older single-session loop for one change. See "The fix loop, caps and engines". |
 | `blueprint list` / `blueprint show <name>` | See the app blueprints. |
 | `demo machine-shop [--serve] [--dir folder]` / `demo machine-shop --build` | Run the machine-shop demo, or have Claude build it. |
 | `restore [<id>] [--list]` | Undo init. |
