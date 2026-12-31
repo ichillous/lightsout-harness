@@ -15,3 +15,5 @@ Review `git diff <base>...HEAD` (the base branch is in `.lightsout/config.json`)
 5. **Lessons**: none of the rules in `.lightsout/lessons.md` for these folders is broken.
 
 Reply with a list of findings. Each finding: severity (blocker, major, minor), file:line, the problem, and the fix. Say "No blockers" when there are none. Do not edit files.
+
+A blocker is a real bug or security hole the app will hit, not a matter of style. When the caller asks for JSON (the build's milestone review does), reply with `{"findings": [{"severity": "blocker", "file": "src/x.ts", "line": 12, "problem": "...", "fix": "..."}]}`, or `{"findings": []}`.

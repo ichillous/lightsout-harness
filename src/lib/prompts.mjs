@@ -1,6 +1,6 @@
 // The words the factory sends to Claude at each stage of a run.
 
-const LIMITS = `Hard limits (never break these):
+export const LIMITS = `Hard limits (never break these):
 - Never read, print, copy or commit secrets. Use environment variable names only.
 - Never skip, disable, delete or weaken a test to get green. The harness checks for this and fails the round.
 - Never edit .lightsout/config.json, .claude/settings.json or .claude/lightsout/. The harness restores them and fails the round.

@@ -69,12 +69,13 @@ export function claudeFeatures(bin) {
     permissionPrompts: help.includes('--permission-prompts'),
     maxBudget: help.includes('--max-budget-usd'),
     sessionId: help.includes('--session-id'),
-    settings: help.includes('--settings')
+    settings: help.includes('--settings'),
+    jsonSchema: help.includes('--json-schema')
   };
 }
 
 /** Run one Claude Code call. The prompt goes on stdin so no shell ever parses it. */
-export function callClaude({ bin, args, prompt, cwd, env, timeoutMs }) {
+export function callClaude({ bin, args, prompt, cwd, env, timeoutMs, signal }) {
   return new Promise((resolve) => {
     const child = spawn(commandLine(bin, args), { cwd, env, shell: true, windowsHide: true, detached: process.platform !== 'win32' });
     let stdout = '';
@@ -89,13 +90,27 @@ export function callClaude({ bin, args, prompt, cwd, env, timeoutMs }) {
       killed = true;
       killTree(child);
     }, Math.max(1000, timeoutMs));
-    child.on('error', (err) => {
+    // Ctrl-C (or a caller's abort) stops the call and everything it started.
+    let aborted = false;
+    const onAbort = () => {
+      aborted = true;
+      killTree(child);
+    };
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const done = () => {
       clearTimeout(timer);
-      resolve({ ok: false, killed, code: 127, result: null, stderr: String(err.message) });
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    child.on('error', (err) => {
+      done();
+      resolve({ ok: false, killed, aborted, code: 127, result: null, stderr: String(err.message) });
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ ok: code === 0, killed, code, result: parseResult(stdout), stderr });
+      done();
+      resolve({ ok: code === 0 && !aborted, killed, aborted, code, result: parseResult(stdout), stderr });
     });
     child.stdin.on('error', () => {});
     child.stdin.end(prompt);
@@ -180,7 +195,7 @@ export function restoreTampered(root, protect, snap) {
   return changed;
 }
 
-function acquireLock(root) {
+export function acquireLock(root) {
   const lock = path.join(stateDir(root), 'run.lock');
   const cur = readJson(lock, null);
   if (cur && cur.pid && cur.pid !== process.pid) {

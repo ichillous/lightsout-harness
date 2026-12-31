@@ -112,13 +112,15 @@ export function harnessAgents(root, cfg) {
 }
 
 /** The guard as an in-process PreToolUse hook. The command hook from the settings file runs too. */
-export function guardHook(cfg) {
+export function guardHook(cfg, { buildRole = null } = {}) {
   return async (input) => {
     const verdict = judge(input && input.tool_name, (input && input.tool_input) || {}, {
       secrets: cfg.secrets,
       protect: cfg.protect,
       baseBranch: cfg.baseBranch,
-      runMode: true
+      runMode: true,
+      buildRole,
+      hideAcceptance: !!(cfg.build && cfg.build.hideAcceptance)
     });
     if (verdict.decision !== 'deny') return {};
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: verdict.reason } };
@@ -126,7 +128,7 @@ export function guardHook(cfg) {
 }
 
 /** Options for one SDK query. Pure, so tests can check it. */
-export function buildSdkOptions({ root, cfg, model, permissionMode, settingsFile, env, budgetUsd, resume, sessionId, agents, abortController, onStderr }) {
+export function buildSdkOptions({ root, cfg, model, permissionMode, settingsFile, env, budgetUsd, resume, sessionId, agents, abortController, onStderr, buildRole = null, schema = null }) {
   const options = {
     cwd: root,
     model,
@@ -137,7 +139,7 @@ export function buildSdkOptions({ root, cfg, model, permissionMode, settingsFile
     permissionPrompts: 'none',
     // Same hooks and secret-deny rules the CLI engine passes with --settings.
     settings: settingsFile,
-    hooks: { PreToolUse: [{ matcher: GUARD_MATCHER, hooks: [guardHook(cfg)] }] },
+    hooks: { PreToolUse: [{ matcher: GUARD_MATCHER, hooks: [guardHook(cfg, { buildRole })] }] },
     agents,
     // Replaces the environment entirely, so only the scrubbed variables reach Claude.
     env,
@@ -146,6 +148,8 @@ export function buildSdkOptions({ root, cfg, model, permissionMode, settingsFile
     stderr: onStderr
   };
   if (permissionMode === 'bypassPermissions') options.allowDangerouslySkipPermissions = true;
+  // A structured answer (the build's spec, review and audit phases). The result then carries structured_output.
+  if (schema) options.outputFormat = { type: 'json_schema', schema };
   if (resume) options.resume = resume;
   else if (sessionId) options.sessionId = sessionId;
   return options;
@@ -156,7 +160,7 @@ export function buildSdkOptions({ root, cfg, model, permissionMode, settingsFile
  * { ok, killed, code, result, stderr }. `result` is the SDK's result message, which has the same
  * fields as `claude -p --output-format json` (total_cost_usd, session_id, is_error, result).
  */
-export async function callSdk({ sdk, prompt, options, timeoutMs }) {
+export async function callSdk({ sdk, prompt, options, timeoutMs, signal }) {
   const controller = options.abortController || new AbortController();
   options.abortController = controller;
   let stderr = '';
@@ -171,6 +175,16 @@ export async function callSdk({ sdk, prompt, options, timeoutMs }) {
     killed = true;
     controller.abort();
   }, Math.max(1000, timeoutMs));
+  // A caller's abort (Ctrl-C during a build) stops the query too.
+  let aborted = false;
+  const onAbort = () => {
+    aborted = true;
+    controller.abort();
+  };
+  if (signal) {
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
   let result = null;
   let sessionId = null;
   try {
@@ -179,15 +193,16 @@ export async function callSdk({ sdk, prompt, options, timeoutMs }) {
       if (!msg || typeof msg !== 'object') continue;
       if (msg.session_id) sessionId = msg.session_id;
       if (msg.type === 'result') result = msg;
-      if (killed) break;
+      if (killed || aborted) break;
     }
   } catch (err) {
-    if (!killed) stderr += `${stderr ? '\n' : ''}${err && err.message ? err.message : String(err)}`;
+    if (!killed && !aborted) stderr += `${stderr ? '\n' : ''}${err && err.message ? err.message : String(err)}`;
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
   }
   if (result && !result.session_id && sessionId) result = { ...result, session_id: sessionId };
   if (!result && sessionId) result = { session_id: sessionId, total_cost_usd: 0, is_error: true, result: '' };
-  const ok = !killed && !!result && !result.is_error && (result.subtype === undefined || result.subtype === 'success');
-  return { ok, killed, code: killed ? 124 : ok ? 0 : 1, result, stderr };
+  const ok = !killed && !aborted && !!result && !result.is_error && (result.subtype === undefined || result.subtype === 'success');
+  return { ok, killed, aborted, code: killed ? 124 : aborted ? 130 : ok ? 0 : 1, result, stderr };
 }

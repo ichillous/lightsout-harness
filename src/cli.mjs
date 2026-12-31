@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { init, VERSION } from './init.mjs';
 import { run, EXIT, ENGINES } from './run.mjs';
+import { build } from './build.mjs';
 import { restore } from './restore.mjs';
 import { doctor } from './doctor.mjs';
 import { setup } from './setup.mjs';
@@ -33,10 +34,31 @@ Usage:
       Add the 4D setup to this repo: hooks, subagents, skills, lessons memory,
       code graph and a done gate. Backs up every file it changes first.
 
+  npx lightsout-harness build "<what to build>" [options]
+      From one paragraph to a running app, with no human in the loop. Works in
+      any folder: an empty one gets Git and a stack. Claude writes a spec and a
+      feature list, a separate tester writes the checks, then one fresh session
+      builds each feature. The harness itself starts the app and runs the checks,
+      and only it marks a feature done. At the end your app is running.
+        --dir <folder>    build there (created if missing) instead of here
+        --resume          carry on after a cap, a crash or Ctrl-C (running build
+                          again in the same folder does the same)
+        --fresh           start over: the old plan is moved aside
+        --minutes <n>     time cap for this command (default 480)
+        --usd <n>         money cap for this command, US dollars (default 150)
+        --sessions <n>    most Claude sessions for this command (default 300)
+        --session-minutes <n>  --session-usd <n>   caps for one session (45, 10)
+        --tries <n>       tries per feature before it is blocked (default 3)
+        --no-start        do not leave the app running at the end
+        --stop            stop the app a finished build left running
+        --ship, --engine, --permission-mode, --blueprint, --allow-dirty,
+        --no-branch       as for run
+      Running build with a new paragraph in a finished folder adds to the app.
+
   npx lightsout-harness run "<what to build>" [options]
-      Run the factory with no human in the loop. Plans with Opus, builds with
-      Sonnet, runs your checks itself, and ships on green. Stops when the checks
-      pass or a cap is hit.
+      The same as build. Add --classic for the older single-session loop:
+      plans with Opus, builds with Sonnet in one session, runs your checks
+      itself, and ships on green. Its options:
         --minutes <n>     time cap (default from config, 60)
         --usd <n>         money cap in US dollars (default from config, 20)
         --rounds <n>      most build/fix rounds (default from config, 6)
@@ -93,10 +115,11 @@ Usage:
   npx lightsout-harness lessons prune   Drop expired lessons, merge duplicates.
   npx lightsout-harness --version | --help
 
-Exit codes for run: 0 green, 1 checks still failing, 2 a cap was hit, 3 setup problem.
+Exit codes for build and run: 0 everything passes, 1 something still fails or is
+blocked, 2 a cap was hit or Ctrl-C (carry on with --resume), 3 setup problem.
 `;
 
-const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine', 'blueprint', 'dir', 'port', 'idle-minutes', 'samples']);
+const FLAGS_WITH_VALUES = new Set(['profile', 'minutes', 'usd', 'rounds', 'ship', 'run', 'permission-mode', 'claude', 'engine', 'blueprint', 'dir', 'port', 'idle-minutes', 'samples', 'sessions', 'session-minutes', 'session-usd', 'tries']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -148,9 +171,14 @@ export async function main(argv = process.argv.slice(2)) {
       case 'init':
         init({ dryRun: !!flags['dry-run'], fable: !flags['no-fable'] });
         return 0;
+      case 'build':
       case 'run': {
         if (flags.ship && !SHIP_MODES.includes(flags.ship)) throw new Error(`--ship must be one of: ${SHIP_MODES.join(', ')}`);
         if (flags.engine !== undefined && !ENGINES.includes(flags.engine)) throw new Error(`--engine must be one of: ${ENGINES.join(', ')}`);
+        if (cmd === 'build' || !(flags.classic || flags.rounds !== undefined)) {
+          const b = await build(args.join(' '), buildOptions(flags));
+          return b.exit;
+        }
         const s = await run(args.join(' '), {
           minutes: num(flags.minutes, 'minutes'),
           usd: num(flags.usd, 'usd'),
@@ -246,6 +274,30 @@ export async function main(argv = process.argv.slice(2)) {
     console.error(`lightsout-harness: ${err.message}`);
     return err.exit ?? EXIT.SETUP;
   }
+}
+
+/** The options `build` takes from the command line. */
+export function buildOptions(flags) {
+  return {
+    dir: flags.dir,
+    resume: !!flags.resume,
+    fresh: !!flags.fresh,
+    stop: !!flags.stop,
+    start: flags['no-start'] ? false : undefined,
+    minutes: num(flags.minutes, 'minutes'),
+    usd: num(flags.usd, 'usd'),
+    sessions: num(flags.sessions, 'sessions'),
+    sessionMinutes: num(flags['session-minutes'], 'session-minutes'),
+    sessionUsd: num(flags['session-usd'], 'session-usd'),
+    tries: num(flags.tries, 'tries'),
+    ship: flags.ship,
+    allowDirty: !!flags['allow-dirty'],
+    noBranch: !!flags['no-branch'],
+    permissionMode: flags['permission-mode'],
+    engine: flags.engine,
+    blueprint: flags.blueprint,
+    claudeBin: flags.claude
+  };
 }
 
 async function graphCommand(sub, flags) {

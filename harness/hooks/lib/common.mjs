@@ -40,6 +40,19 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Grounding: the code map before every edit, and the check for made-up imports and calls after it.
   grounding: { enabled: true, budgetMs: 250, maxGraphJsonBytes: 10_000_000, checkEdits: true },
   dashboard: { autoStart: true, port: 4747 },
+  // `lightsout-harness build`: one fresh session per feature, graded by the harness.
+  // Caps: `session` is per Claude session; `total` is per `build` command (a resume gets a fresh allowance).
+  build: {
+    maxTries: 3,
+    session: { minutes: 45, usd: 10 },
+    total: { minutes: 480, usd: 150, sessions: 300 },
+    appStartSec: 90,
+    acceptanceTimeoutSec: 90,
+    installTimeoutSec: 900,
+    review: true,
+    hideAcceptance: false,
+    models: {}
+  },
   secrets: {
     denyGlobs: ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'credentials.json', '*.keystore', '.npmrc', '.pypirc', '.netrc'],
     allowGlobs: ['.env.example', '.env.sample', '.env.template', '.env.dist'],
