@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+- **`build`: one paragraph to a running app.** `build "<what to build>"` works in any folder (it makes the folder a git repo and picks a stack when it's empty). Claude writes a spec and a feature list, a separate tester writes the checks, then one fresh session builds each feature. The harness itself starts the app, runs the checks and marks a feature done. A feature gets 3 tries, then it is blocked with the reason. Milestone reviews look at the whole app. At the end the app is left running, with `.lightsout/build/REPORT.md`.
+  - Options: `--dir`, `--resume`, `--fresh`, `--stop`, `--no-start`, `--blueprint`, `--tries`, and caps. Per Claude session: 45 minutes and $10 (`--session-minutes`, `--session-usd`). Per `build` command: 480 minutes, $150 and 300 sessions (`--minutes`, `--usd`, `--sessions`).
+  - Stopped by a cap, a crash or Ctrl-C? `build --resume` carries on. A new paragraph in a finished folder adds to the app.
+  - `run` is now another name for `build`. `run --classic` (or `run --rounds n`) keeps the old single-session loop.
+  - Builders can't change the checks, the feature list or the build state. The tester writes only checks; reviewers only read.
+  - No big real app has been built with it yet. It is tested end to end with a fake Claude.
+- **`build` picks a blueprint by itself.** When a new build's paragraph clearly fits one, it uses it and says so in one line. The choice is kept for `--resume`. `--blueprint none` starts from zero.
+- **Three new blueprints:** `saas`, `marketplace` and `ops-dashboard`, next to `erp`.
+- **Commands work without npm.** The package is not on npm yet, so `npx lightsout-harness` fails. Now:
+  - `init` writes a launcher, `.lightsout/bin/lightsout.mjs` (plus `lightsout` and `lightsout.cmd`), that runs this computer's copy of the harness. It holds no local path, so it is safe to commit.
+  - Every hint the harness prints, to you or to Claude, names a command that works there: the launcher, else the plugin's own copy, else `npx -y github:ichillous/lightsout-harness`.
+  - The plugin's skills run the plugin's own copy.
+- **Start `build` from inside Claude Code.** Child Claude sessions no longer inherit `CLAUDECODE` and the other variables of the session that started them, so Claude Code doesn't refuse to start.
+- The launcher in `.lightsout/bin/` is locked during `build` and `run`, like the other factory files.
+- `blueprint list` lines up its columns.
+- A shorter README, with the long reference moved to `docs/reference.md`.
+
 ## 0.3.0 (unreleased)
 
 - **Ready for Claude's plugin directory.** Passes `claude plugin validate . --profile directory --strict`.

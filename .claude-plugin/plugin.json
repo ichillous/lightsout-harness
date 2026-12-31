@@ -1,7 +1,7 @@
 {
   "name": "lightsout-harness",
   "displayName": "Lights-out Harness",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A lights-out software factory for Claude Code: describe an app in a paragraph and it builds it feature by feature, with checks the harness runs itself, 4D context from a code graph, guards, blueprints and model-split subagents, and no human approval steps.",
   "author": {
     "name": "Isiah Chillous",
