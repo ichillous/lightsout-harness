@@ -207,7 +207,9 @@ export async function build(request, opts = {}) {
   // ---- the harness itself: hooks, subagents, skills, config ----
   const bpName = opts.blueprint || cfg0.blueprint;
   const bp = bpName ? getBlueprint(bpName) : null;
-  const needsInit = !fs.existsSync(configPath(root)) || (bp && (!fs.existsSync(path.join(root, repoSkillPath(bp))) || !fs.existsSync(path.join(root, REPO_SMOKE))));
+  // Set up, or bring up to date: hooks from an older version do not know the build's roles.
+  const installed = readJson(path.join(root, '.claude', 'lightsout', 'installed.json'), null);
+  const needsInit = !fs.existsSync(configPath(root)) || !installed || installed.version !== VERSION || (bp && (!fs.existsSync(path.join(root, repoSkillPath(bp))) || !fs.existsSync(path.join(root, REPO_SMOKE))));
   let setupFiles = [];
   if (needsInit) {
     const s = init({ cwd: root, log: () => {} });
@@ -374,11 +376,11 @@ export async function build(request, opts = {}) {
         try {
           const h = await waitHealthy(handle, app, { timeoutSec: B.appStartSec });
           if (!h.ok) appError = `### the app did not start\n$ ${app.start}  (PORT=${port}, health ${healthUrl(app, port)})\n${h.error}\n\nWhat the app printed:\n${appLog(handle) || '(nothing)'}`;
-          else acc = await runAcceptance(root, ids, { baseUrl: handle.url, port, timeoutSec: B.acceptanceTimeoutSec });
+          else acc = await runAcceptance(root, ids, { baseUrl: handle.url, port, timeoutSec: B.acceptanceTimeoutSec, concurrency: B.acceptanceConcurrency });
         } finally {
           await handle.stop();
         }
-      } else acc = await runAcceptance(root, ids, { timeoutSec: B.acceptanceTimeoutSec });
+      } else acc = await runAcceptance(root, ids, { timeoutSec: B.acceptanceTimeoutSec, concurrency: B.acceptanceConcurrency });
     }
     if (appError) sections.push(appError);
     const mine = feature ? acc.find((a) => a.id === feature.id) : null;

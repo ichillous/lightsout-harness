@@ -48,6 +48,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     total: { minutes: 480, usd: 150, sessions: 300 },
     appStartSec: 90,
     acceptanceTimeoutSec: 90,
+    acceptanceConcurrency: 4,
     installTimeoutSec: 900,
     review: true,
     hideAcceptance: false,

@@ -173,19 +173,28 @@ export function manifestHash(root) {
   return any ? h.digest('hex') : null;
 }
 
-/** Run each feature's acceptance script against the running app. Returns [{ id, ok, code, tail, ms }]. */
-export async function runAcceptance(root, ids, { baseUrl, port, timeoutSec = 90 } = {}) {
-  const out = [];
-  for (const id of ids) {
+/**
+ * Run each feature's acceptance script against the running app. Returns [{ id, ok, code, tail, ms }]
+ * in the order given. Scripts make their own data, so a few run at once (concurrency).
+ */
+export async function runAcceptance(root, ids, { baseUrl, port, timeoutSec = 90, concurrency = 4 } = {}) {
+  const out = new Array(ids.length);
+  const one = async (i) => {
+    const id = ids[i];
     const rel = acceptanceScript(id);
     if (!fs.existsSync(path.join(root, rel))) {
-      out.push({ id, ok: false, code: null, missing: true, tail: `no acceptance check at ${rel}` });
-      continue;
+      out[i] = { id, ok: false, code: null, missing: true, tail: `no acceptance check at ${rel}` };
+      return;
     }
     const env = { ...process.env, BASE_URL: baseUrl || '', PORT: port ? String(port) : '', LIGHTSOUT_ACCEPTANCE: '1', LIGHTSOUT_ROOT: root };
     const r = await runCommand(`node "${rel}"`, { cwd: root, env, timeoutSec });
-    out.push({ id, ok: r.code === 0, code: r.code, timedOut: r.timedOut, ms: r.ms, tail: redact(tail(r.output, 30)) });
-  }
+    out[i] = { id, ok: r.code === 0, code: r.code, timedOut: r.timedOut, ms: r.ms, tail: redact(tail(r.output, 30)) };
+  };
+  let next = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(concurrency, ids.length)) }, async () => {
+    while (next < ids.length) await one(next++);
+  });
+  await Promise.all(workers);
   return out;
 }
 
